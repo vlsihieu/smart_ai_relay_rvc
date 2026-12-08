@@ -1,0 +1,96 @@
+################################################################################
+# Automatically-generated file. Do not edit!
+################################################################################
+
+ASM_UPPER_SRCS := 
+O_SRCS := 
+ELF_SRCS := 
+SX_SRCS := 
+LINKER_SCRIPT := 
+JMP_UPPER_SRCS := 
+P_UPPER_SRCS := 
+SRC_SRCS := 
+JMP_SRCS := 
+FSY_UPPER_SRCS := 
+PP_UPPER_SRCS := 
+OBJ_UPPER_SRCS := 
+ASM_SRCS := 
+SX_UPPER_SRCS := 
+O_UPPER_SRCS := 
+S_UPPER_SRCS := 
+ELF_UPPER_SRCS := 
+C_UPPER_SRCS := 
+OBJ_SRCS := 
+S_SRCS := 
+PP_SRCS := 
+SRC_UPPER_SRCS := 
+FSY_SRCS := 
+P_SRCS := 
+C_SRCS := 
+JMP_DEPS := 
+FSY_DEPS := 
+C_UPPER_DEPS := 
+SECONDARY_SIZE := 
+SRC_UPPER_DEPS := 
+P_UPPER_DEPS := 
+S_DEPS := 
+PP_UPPER_DEPS := 
+P_DEPS := 
+FSY_UPPER_DEPS := 
+C_DEPS := 
+SRC_DEPS := 
+JMP_UPPER_DEPS := 
+PP_DEPS := 
+SX_DEPS := 
+ASM_UPPER_DEPS := 
+SX_UPPER_DEPS := 
+OBJS := 
+SECONDARY_FLASH := 
+ASM_DEPS := 
+SREC := 
+S_UPPER_DEPS := 
+MAP := 
+
+# Every subdirectory with source files must be described here
+SUBDIRS := \
+ra/fsp/src/bsp/cmsis/Device/RENESAS/Source \
+ra/fsp/src/bsp/mcu/all \
+ra/fsp/src/bsp/mcu/ra6m5 \
+ra/fsp/src/r_dtc \
+ra/fsp/src/r_iic_master \
+ra/fsp/src/r_ioport \
+ra/fsp/src/r_sci_uart \
+ra/fsp/src/r_spi \
+ra/fsp/src/r_usb_basic \
+ra/fsp/src/r_usb_basic/src/driver \
+ra/fsp/src/r_usb_basic/src/hw \
+ra/fsp/src/r_usb_pcdc/src \
+ra_gen \
+src/SEGGER_RTT \
+src/applications/src \
+src/drivers/button \
+src/drivers/camera \
+src/drivers/cjm410 \
+src/drivers/ili9341 \
+src/drivers/iopin \
+src/drivers/relay \
+src/drivers/rs485 \
+src/drivers/rtc \
+src/drivers/usb \
+src \
+src/platform/src \
+src/services/button/src \
+src/services/camera/src \
+src/services/communication/bridge/src \
+src/services/communication/rs485/src \
+src/services/communication/usb/src \
+src/services/communication/wifi/src \
+src/services/display/src \
+src/services/iopin/src \
+src/services/relay/src \
+src/services/system/src \
+src/services/timer/src \
+src/ui/screens/home \
+src/ui/screens/qr \
+src/ui/screens/relay \
+
