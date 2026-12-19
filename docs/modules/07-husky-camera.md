@@ -1,0 +1,110 @@
+# Module 07 — HuskyLens AI camera (SEN0305 protocol)
+
+| Field | Value |
+|---|---|
+| Module ID | `MOD-HUSKY` |
+| Source | `src/drivers/camera/r_husky.c`, `r_husky.h`; service: `src/services/camera/` |
+| Hardware | DFRobot HuskyLens (SEN0305) over UART |
+| FSP dependency | SCI UART instance `g_uart_husky` (SCI7), accessed through the instance function-pointer table |
+| Traceability | BUG-011/012/013; OPEN-008; TEST-HW-006 |
+
+## 1. Purpose
+
+Implements the HuskyLens host protocol (SEN0305) on the RA6M5 side: framed request/response commands for
+connection knock, algorithm selection, learning/forgetting, photo/screenshot, result queries
+(blocks/arrows by id), custom names, model save/load and Pro-model detection — with an interrupt-fed RX ring
+and per-byte timeouts.
+
+## 2. FSP configuration (`g_uart_husky`, from `ra_gen/hal_data.c`)
+
+| Item | Value |
+|---|---|
+| Peripheral / channel | SCI7 (`channel = 7`) |
+| Format | **9600 baud** (0.001% error), 8N1 — the SEN0305 serial default |
+| Interrupts | RXI/TXI/TEI/ERI at IPL 12 |
+| DTC/FIFO | None |
+| Callback in Configurator | `NULL` — the driver registers its own callback immediately after Open (by design, not an omission) |
+
+## 3. Pin configuration
+
+| Signal | Pin | Mode |
+|---|---|---|
+| TXD7 | P613 (`AI_MODULE_TXD2_Pin`) | Peripheral SCI (group SCI1_3_5_7_9) |
+| RXD7 | P614 (`AI_MODULE_RXD2_Pin`) | Peripheral SCI |
+
+## 4. Protocol constants (`r_husky.h`)
+
+| Macro | Value | Meaning |
+|---|---|---|
+| `R_HUSKY_PROTOCOL_ADDRESS` | `0x11` | SEN0305 device address byte in every frame |
+| `R_HUSKY_MAX_PAYLOAD_SIZE` | 128 B | Hard cap; oversized frames are rejected |
+| `R_HUSKY_UART_RX_RING_SIZE` | 256 B | ISR-fed RX ring |
+| `R_HUSKY_DEFAULT_TIMEOUT_MS` | 1000 ms | Default per-byte/per-command timeout |
+| `R_HUSKY_KNOCK_RETRY_COUNT` | 5 | Connection-knock retries in `Ping` |
+
+Frame format: `0x55 0xAA 0x11 LEN CMD DATA… CHECKSUM` (8-bit sum of all preceding bytes).
+Corrected command codes (BUG-011, against the official SEN0305 protocol v0.5.1):
+
+| Command | Code | Notes |
+|---|---|---|
+| RETURN_INFO / BLOCK / ARROW | 0x29 / 0x2A / 0x2B | 10-byte little-endian payloads |
+| REQUEST_KNOCK / ALGORITHM | 0x2C / 0x2D | |
+| RETURN_OK | 0x2E | |
+| REQUEST_CUSTOM_NAME / PHOTO | 0x2F / 0x30 | |
+| REQUEST_SEND_KNOWLEDGES (save model) | **0x32** | Payload: file number u16 LE |
+| REQUEST_RECEIVE_KNOWLEDGES (load model) | **0x33** | Payload: file number u16 LE |
+| REQUEST_LEARN / FORGET | 0x36 / 0x37 | |
+| REQUEST_SAVE_SCREENSHOT | 0x39 | |
+| REQUEST_IS_PRO / RETURN_IS_PRO | **0x3B** | Same code both ways; payload u16 (1 = Pro) |
+| RETURN_BUSY / RETURN_NEED_PRO | **0x3D / 0x3E** | Error returns (previously swapped) |
+
+## 5. Software interface
+
+Driver (`r_husky_t` instance owned by the caller/service):
+
+```c
+fsp_err_t R_HUSKY_Init(r_husky_t * p_driver, uart_instance_t const * p_uart, uint32_t timeout_ms);
+fsp_err_t R_HUSKY_Close(r_husky_t * p_driver);
+// command helpers: Ping, SetAlgorithm, GetResults/ById, Learn, Forget,
+// SavePhoto, SaveScreenshot, SaveModel(file_number), LoadModel(file_number),
+// SetCustomName, IsPro, GetInfo, GetResultCount/GetResult …
+
+```
+
+Service layer (used by the integrator, snapshot-based):
+
+```c
+r_husky_status_t R_HUSKY_SVC_Init(void);        // open + ping + default algorithm (best-effort probe)
+bool             R_HUSKY_SVC_IsReady(void);
+r_husky_status_t R_HUSKY_SVC_Update(r_husky_svc_query_mode_t mode, r_husky_svc_snapshot_t * p_snapshot);
+r_husky_status_t R_HUSKY_SVC_SetAlgorithm(r_husky_algorithm_t algorithm);
+r_husky_status_t R_HUSKY_SVC_Learn(uint16_t id);
+r_husky_status_t R_HUSKY_SVC_SaveModel(uint16_t file_number);
+r_husky_status_t R_HUSKY_SVC_LoadModel(uint16_t file_number);
+r_husky_status_t R_HUSKY_SVC_IsPro(bool * p_is_pro);
+```
+
+## 6. Operation
+
+1. **Init:** validate instance + API pointers (incl. `communicationAbort` since BUG-012) → `open()` →
+   `callbackSet(r_husky_uart_callback, driver)` → ready. Bytes arriving in the open→callbackSet window are
+   consumed by the FSP ISR and discarded — harmless because the camera has not been commanded yet.
+2. **TX:** frame built on the stack, written via instance `write()`, caller blocks until TX_COMPLETE
+   (the stack frame stays alive for the whole wait). On timeout/error the driver now aborts TX (BUG-012)
+   so the following command is not rejected with `FSP_ERR_IN_USE`.
+3. **RX:** ISR pushes bytes into the ring (all ISR-shared state is `volatile`); the parser polls bytes out
+   with per-byte timeouts, verifies header/address/length/checksum, and decodes INFO/BLOCK/ARROW payloads.
+4. **Service init behaviour:** ping failures are best-effort — `IsPro` probe failure is swallowed into
+   “not pro” by the service instead of failing the whole init.
+
+## 7. Error handling
+
+- Oversized payloads (>128 B) and result counts >32 are rejected before any buffer write.
+- Checksum mismatch / wrong address → protocol error for that transaction; ring state is resynchronised by the parser.
+- Custom-name payload format `[id, len+1, chars…, 0x00]` matches the SEN0305 reference examples.
+
+## 8. Known issues
+
+- **OPEN-008:** timeouts are per-byte, so a disconnected camera can block a logical command far longer than
+  the nominal 1000 ms (e.g. knock retries). A total-deadline redesign is documented but not yet implemented.
+- Bench checks: **TEST-HW-006** (knock, algorithm switch, learn, save/load model to SD).
