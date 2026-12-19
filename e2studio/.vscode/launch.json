@@ -1,0 +1,21 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug RA6M5 (J-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "jlink",
+            "serverpath": "C:\\Program Files\\SEGGER\\JLink_V924a\\JLinkGDBServerCL.exe",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/Debug/spi_ek_ra6m5_ep.elf",
+            "device": "R7FA6M5BH",
+            "interface": "swd",
+            "speed": 4000,
+            "gdbPath": "C:\\chocolatey\\chocolatey\\bin\\arm-none-eabi-gdb.exe",
+            "preLaunchTask": "Build RA6M5 (make all)",
+            "runToEntryPoint": "main",
+            "showDevDebugOutput": false
+        }
+    ]
+}

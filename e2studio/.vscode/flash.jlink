@@ -1,0 +1,5 @@
+r
+loadfile Debug/spi_ek_ra6m5_ep.hex
+r
+g
+qc

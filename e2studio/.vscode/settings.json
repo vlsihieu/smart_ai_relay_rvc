@@ -1,0 +1,12 @@
+{
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/Debug/compile_commands.json",
+    "C_Cpp.intelliSenseEngine": "default",
+    "C_Cpp.errorSquiggles": "enabled",
+    "C_Cpp.default.compilerPath": "C:\\Users\\hieuk\\Documents\\MCAL_Project\\00_Compiler\\GCC_102\\bin\\arm-none-eabi-gcc.exe",
+    "makefile.configureOnOpen": false,
+    "opencode.path": "C:\\Users\\hieuk\\AppData\\Local\\Programs\\ai.opencode.desktop\\resources\\opencode-cli.exe",
+    "files.associations": {
+        "*.h": "c",
+        "*.elf.in": "c"
+    }
+}

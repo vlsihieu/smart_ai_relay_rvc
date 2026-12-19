@@ -1,0 +1,65 @@
+/*******************************************************************************************************************//**
+ * @file r_app_config.h
+ * @brief Build-time selection of the standalone driver demo (one driver per build).
+ *
+ * @details
+ * Change APP_DEMO_SELECT to one of the APP_DEMO_* values below, then rebuild and flash.
+ * Only the selected R_DEMO_*_Run() function is called from R_APP_Main(); the other demos are not run.
+ * The helper script scripts/demo.ps1 updates this line and runs make (and optionally J-Link flash).
+ **********************************************************************************************************************/
+
+#ifndef R_APP_CONFIG_H_
+#define R_APP_CONFIG_H_
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ===================================================================================================================
+ * Demo selection (define exactly one value on APP_DEMO_SELECT)
+ * =================================================================================================================== */
+#define APP_DEMO_BUTTON      1   /**< 7 push buttons (R_BTN / R_BTN_SVC)            */
+#define APP_DEMO_RELAY       2   /**< 8 relay outputs (R_RELAY / R_RELAY_SVC)       */
+#define APP_DEMO_IOPIN       3   /**< 12 opto inputs (R_IOPIN / R_IOPIN_SVC)        */
+#define APP_DEMO_DISPLAY     4   /**< ILI9341 LCD + GFX + XPT2046 touch             */
+#define APP_DEMO_RTC         5   /**< DS1307 RTC over IIC1 (R_RTC / R_RTC_SVC)      */
+#define APP_DEMO_RS485       6   /**< RS485 half-duplex (R_RS485 / R_RS485_SVC)    */
+#define APP_DEMO_CAMERA      7   /**< HuskyLens AI camera (R_HUSKY / R_HUSKY_SVC)  */
+#define APP_DEMO_WIFI        8   /**< CJM410 WiFi AT engine (R_CJM410 / service)    */
+#define APP_DEMO_USB         9   /**< USB CDC-ACM driver (R_USB_CDC_*)              */
+#define APP_DEMO_UI          10  /**< LVGL 8.3 + EEZ Studio UI (uses display)       */
+#define APP_DEMO_LCDTEST     11  /**< Bit-bang ILI9341 pin-mapping test             */
+
+/* >>> EDIT THIS ONE LINE TO PICK THE DRIVER DEMO <<< */
+#ifndef APP_DEMO_SELECT
+#define APP_DEMO_SELECT      APP_DEMO_LCDTEST
+#endif
+
+/* ===================================================================================================================
+ * Per-demo options
+ * =================================================================================================================== */
+
+/* IOPIN demo: 0 = stop with an OPEN-001 warning when X1_Pin..X12_Pin are absent from the FSP pin config;
+ *             1 = run anyway using the driver's fallback pins (they collide with IIC1/OSPI0/LED1 - bench only). */
+#define R_DEMO_IOPIN_FORCE_FALLBACK     (0)
+
+/* RTC demo: date/time written to the DS1307 when the chip reports halted/power-lost.
+ * day_of_week follows the DS1307 convention: 1 = Sunday .. 7 = Saturday. */
+#define R_DEMO_RTC_DEFAULT_YEAR         (2026U)
+#define R_DEMO_RTC_DEFAULT_MONTH        (1U)
+#define R_DEMO_RTC_DEFAULT_DAY          (1U)
+#define R_DEMO_RTC_DEFAULT_DOW          (5U)   /* 2026-01-01 = Thursday */
+#define R_DEMO_RTC_DEFAULT_HOUR         (0U)
+#define R_DEMO_RTC_DEFAULT_MINUTE       (0U)
+#define R_DEMO_RTC_DEFAULT_SECOND       (0U)
+
+/* WiFi CJM410 demo: SoftAP + TCP server provisioning. Password must be at least 8 characters for WPA2. */
+#define R_DEMO_WIFI_AP_SSID             "RA6M5-DEMO"
+#define R_DEMO_WIFI_AP_PASSWORD         "1234567890"
+#define R_DEMO_WIFI_TCP_PORT            (5000U)
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* R_APP_CONFIG_H_ */
