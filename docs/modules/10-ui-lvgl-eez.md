@@ -1,7 +1,7 @@
 # Module 10 - UI: LVGL 8.3 + EEZ Studio screens + hardware port
 
 > Operator/user reference for the whole UI (screens, navigation, input modes, theme, calibration):
-> see `docs/UI.md`. This module doc covers the LVGL port and EEZ integration details.
+> see `docs/ui/README.md`. This module doc covers the LVGL port and EEZ integration details.
 
 | Field | Value |
 |---|---|
