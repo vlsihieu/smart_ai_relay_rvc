@@ -77,6 +77,15 @@ extern "C" {
 /** [RDISP-CR-002] Bounded spin-wait timeout iterations for blocking SPI transfer completion. */
 #define R_ILI9341_SPI_TIMEOUT_LOOPS (5000000U)
 
+/**
+ * [RDISP-CR-002] Optional non-blocking raw-stream transport scaffold (off by default).
+ * Set to 1 only after FSP Configurator has a DTC transfer instance wired to g_spi_master.p_transfer_tx; otherwise
+ * R_ILI9341_WriteRawStreamAsync() returns FSP_ERR_UNSUPPORTED and callers fall back to the blocking path.
+ */
+#ifndef R_ILI9341_ASYNC_ENABLE
+#define R_ILI9341_ASYNC_ENABLE      (0U)
+#endif
+
 /** [RDISP-CR-001] Standard 16-bit RGB565 color palette definitions. */
 #define R_ILI9341_COLOR_BLACK       (0x0000U)
 #define R_ILI9341_COLOR_NAVY        (0x000FU)
@@ -117,6 +126,7 @@ fsp_err_t R_ILI9341_Close(void);
 fsp_err_t R_ILI9341_Reset(void);
 fsp_err_t R_ILI9341_Enable(void);
 fsp_err_t R_ILI9341_SetRotation(uint8_t rotation);
+uint8_t   R_ILI9341_GetRotation(void);
 uint16_t  R_ILI9341_GetWidth(void);
 uint16_t  R_ILI9341_GetHeight(void);
 
@@ -131,6 +141,22 @@ fsp_err_t R_ILI9341_DrawColor(uint16_t color);
 fsp_err_t R_ILI9341_DrawColorBurst(uint16_t color, uint32_t pixel_count);
 fsp_err_t R_ILI9341_WritePixelStream(uint16_t const * const p_pixels, uint32_t pixel_count);
 fsp_err_t R_ILI9341_WriteRawStream(uint8_t const * const p_raw_bytes, uint32_t byte_count);
+
+/** Completion callback for R_ILI9341_WriteRawStreamAsync() (called from SPI/DTC ISR when async is active). */
+typedef void (*r_ili9341_async_cb_t)(fsp_err_t err, void * p_context);
+
+/**
+ * @brief Non-blocking raw-stream start for 2-byte RGB565 panels with DTC wired (scaffold).
+ *
+ * @details The caller must have asserted CS + RAMWR through R_ILI9341_SetAddressKeepCs() first. The buffer must
+ * remain valid until done_cb is invoked. On FSP_ERR_UNSUPPORTED the driver deselects CS and the caller can fall
+ * back to R_ILI9341_WriteRawStream(). When R_ILI9341_ASYNC_ENABLE=0 this always returns FSP_ERR_UNSUPPORTED.
+ */
+fsp_err_t R_ILI9341_WriteRawStreamAsync(uint8_t const * const p_raw_bytes,
+                                        uint32_t byte_count,
+                                        r_ili9341_async_cb_t done_cb,
+                                        void * p_context);
+bool      R_ILI9341_IsAsyncBusy(void);
 
 fsp_err_t R_ILI9341_FillScreen(uint16_t color);
 fsp_err_t R_ILI9341_DrawPixel(uint16_t x, uint16_t y, uint16_t color);

@@ -234,6 +234,116 @@ fsp_err_t R_DISPLAY_SVC_DrawRgb565Block(r_display_svc_rect_t const * const p_rec
 }
 
 /*******************************************************************************************************************//**
+ * @brief Streams a big-endian (wire-order) RGB565 pixel block into the addressed window without per-pixel conversion.
+ *
+ * @details
+ * Intended for already byte-swapped frame buffers such as LVGL's draw buffer with LV_COLOR_16_SWAP=1. Each 16-bit
+ * element is stored in panel wire order (MSB first), and the raw stream is passed straight to the LCD controller via
+ * R_ILI9341_SetAddressKeepCs() + R_ILI9341_WriteRawStream().
+ *
+ * @req RDISP-CR-026, RDISP-CR-029
+ *
+ * @param[in] x           Left pixel coordinate in the active logical panel.
+ * @param[in] y           Top pixel coordinate in the active logical panel.
+ * @param[in] width       Block width in pixels (must be > 0 and fit within the panel).
+ * @param[in] height      Block height in pixels (must be > 0 and fit within the panel).
+ * @param[in] p_pixels_be Big-endian RGB565 pixel block of width * height elements.
+ *
+ * @retval FSP_SUCCESS              Block streamed to the panel.
+ * @retval FSP_ERR_NOT_OPEN         Service not initialized.
+ * @retval FSP_ERR_INVALID_ARGUMENT NULL pointer, zero size, or out-of-bounds rectangle.
+ **********************************************************************************************************************/
+fsp_err_t R_DISPLAY_SVC_BlitRgb565(uint16_t x,
+                                   uint16_t y,
+                                   uint16_t width,
+                                   uint16_t height,
+                                   uint16_t const * const p_pixels_be)
+{
+    fsp_err_t err;
+    uint16_t  lcd_w;
+    uint16_t  lcd_h;
+    uint32_t  byte_count;
+
+    if (!g_r_display_svc_opened)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    if ((NULL == p_pixels_be) || (0U == width) || (0U == height))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    lcd_w = R_ILI9341_GetWidth();
+    lcd_h = R_ILI9341_GetHeight();
+
+    if ((x >= lcd_w) || (y >= lcd_h) ||
+        (width > (uint16_t) (lcd_w - x)) ||
+        (height > (uint16_t) (lcd_h - y)))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    byte_count = (uint32_t) width * (uint32_t) height * 2U;
+
+    err = R_ILI9341_SetAddressKeepCs(x, y, (uint16_t) (x + width - 1U), (uint16_t) (y + height - 1U));
+    if (FSP_SUCCESS == err)
+    {
+        err = R_ILI9341_WriteRawStream((uint8_t const *) p_pixels_be, byte_count);
+    }
+
+    return err;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Non-blocking RGB565 block start (DMA/DTC scaffold). Falls back with FSP_ERR_UNSUPPORTED when DTC is absent.
+ * @req RDISP-CR-026, RDISP-CR-029
+ **********************************************************************************************************************/
+fsp_err_t R_DISPLAY_SVC_BlitRgb565Async(uint16_t x,
+                                        uint16_t y,
+                                        uint16_t width,
+                                        uint16_t height,
+                                        uint16_t const * const p_pixels_be,
+                                        r_display_svc_async_cb_t done_cb,
+                                        void * p_context)
+{
+    fsp_err_t err;
+    uint16_t  lcd_w;
+    uint16_t  lcd_h;
+    uint32_t  byte_count;
+
+    if (!g_r_display_svc_opened)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    if ((NULL == p_pixels_be) || (NULL == done_cb) || (0U == width) || (0U == height))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    lcd_w = R_ILI9341_GetWidth();
+    lcd_h = R_ILI9341_GetHeight();
+
+    if ((x >= lcd_w) || (y >= lcd_h) ||
+        (width > (uint16_t) (lcd_w - x)) ||
+        (height > (uint16_t) (lcd_h - y)))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    byte_count = (uint32_t) width * (uint32_t) height * 2U;
+
+    err = R_ILI9341_SetAddressKeepCs(x, y, (uint16_t) (x + width - 1U), (uint16_t) (y + height - 1U));
+    if (FSP_SUCCESS == err)
+    {
+        err = R_ILI9341_WriteRawStreamAsync((uint8_t const *) p_pixels_be, byte_count, done_cb, p_context);
+    }
+
+    return err;
+}
+
+/*******************************************************************************************************************//**
  * @brief Draws a full-screen RGB565 image in the specified orientation.
  * @req RDISP-CR-026, RDISP-CR-029
  **********************************************************************************************************************/
@@ -318,6 +428,87 @@ fsp_err_t R_DISPLAY_SVC_TouchProcess(uint32_t elapsed_ms, r_display_svc_touch_st
     p_state->event        = edge;
 
     return FSP_SUCCESS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Returns true while the touch panel IRQ reports an active press.
+ * @req RDISP-CR-013
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchIsPressed(void)
+{
+    return (R_TOUCH_PRESSED == R_TOUCH_IsPressed());
+}
+
+/*******************************************************************************************************************//**
+ * @brief Reads one filtered raw touch coordinate pair without applying calibration.
+ * @req RDISP-CR-014, RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchReadRaw(uint16_t p_raw[2])
+{
+    return (R_TOUCH_DATA_OK == R_TOUCH_ReadRawCoordinates(p_raw));
+}
+
+/*******************************************************************************************************************//**
+ * @brief Reads calibrated touch coordinates (stored affine calibration, else legacy fallback).
+ * @req RDISP-CR-014, RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchReadCoordinates(uint16_t p_coordinates[2])
+{
+    return (R_TOUCH_DATA_OK == R_TOUCH_ReadCoordinates(p_coordinates));
+}
+
+/*******************************************************************************************************************//**
+ * @brief Loads and validates the stored 4-corner affine touch calibration.
+ * @req RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchCalibrationLoad(void)
+{
+    return R_TOUCH_CalibrationLoad();
+}
+
+/*******************************************************************************************************************//**
+ * @brief Solves and applies a 4-corner affine touch calibration in RAM.
+ * @req RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchCalibrationApply(uint16_t const p_raw[4][2], uint16_t const p_target[4][2])
+{
+    return R_TOUCH_CalibrationApply(p_raw, p_target);
+}
+
+/*******************************************************************************************************************//**
+ * @brief Saves the active affine touch calibration to the reserved Data Flash block.
+ * @req RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchCalibrationSave(void)
+{
+    return R_TOUCH_CalibrationSave();
+}
+
+/*******************************************************************************************************************//**
+ * @brief Clears the stored touch calibration block and reverts to the legacy transform.
+ * @req RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchCalibrationClear(void)
+{
+    return R_TOUCH_CalibrationClear();
+}
+
+/*******************************************************************************************************************//**
+ * @brief Drops the runtime affine touch calibration (legacy transform active).
+ * @req RDISP-CR-015
+ **********************************************************************************************************************/
+void R_DISPLAY_SVC_TouchCalibrationReset(void)
+{
+    R_TOUCH_CalibrationReset();
+}
+
+/*******************************************************************************************************************//**
+ * @brief Returns true when a runtime affine touch calibration is active.
+ * @req RDISP-CR-015
+ **********************************************************************************************************************/
+bool R_DISPLAY_SVC_TouchCalibrationIsCustom(void)
+{
+    return R_TOUCH_CalibrationIsCustom();
 }
 
 /*******************************************************************************************************************//**

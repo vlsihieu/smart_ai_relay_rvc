@@ -57,6 +57,7 @@ ra/fsp/src/bsp/cmsis/Device/RENESAS/Source \
 ra/fsp/src/bsp/mcu/all \
 ra/fsp/src/bsp/mcu/ra6m5 \
 ra/fsp/src/r_dtc \
+ra/fsp/src/r_flash_hp \
 ra/fsp/src/r_iic_master \
 ra/fsp/src/r_ioport \
 ra/fsp/src/r_sci_uart \
@@ -65,6 +66,7 @@ ra/fsp/src/r_usb_basic \
 ra/fsp/src/r_usb_basic/src/driver \
 ra/fsp/src/r_usb_basic/src/hw \
 ra/fsp/src/r_usb_pcdc/src \
+ra/fsp/src/r_wdt \
 ra_gen \
 src/SEGGER_RTT \
 src/applications/src \

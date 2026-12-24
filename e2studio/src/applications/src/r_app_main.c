@@ -10,6 +10,7 @@
 #include "r_app_config.h"
 #include "r_app_main.h"
 #include "r_demo.h"
+#include "r_wdt_ext.h"
 #include "common_utils.h"
 
 /* Fail the build early for a mistyped APP_DEMO_SELECT value. */
@@ -23,12 +24,16 @@
     (APP_DEMO_SELECT != APP_DEMO_WIFI)    && \
     (APP_DEMO_SELECT != APP_DEMO_USB)     && \
     (APP_DEMO_SELECT != APP_DEMO_UI)      && \
-    (APP_DEMO_SELECT != APP_DEMO_LCDTEST)
+    (APP_DEMO_SELECT != APP_DEMO_LCDTEST) && \
+    (APP_DEMO_SELECT != APP_DEMO_APP)
 #error "APP_DEMO_SELECT must be one of the APP_DEMO_* values defined in r_app_config.h"
 #endif
 
 void R_APP_Main(void)
 {
+    /* [D2-WDT-001] Board WDT_EN has a 10K pull-up; hold it OFF during boot/demo bring-up. APP enables it later. */
+    R_WDT_EXT_Init();
+
     APP_PRINT("\r\n\r\n============================================================\r\n");
     APP_PRINT("[DEMO] RA6M5 per-driver demo (APP_DEMO_SELECT=%u)\r\n", (unsigned int) APP_DEMO_SELECT);
     APP_PRINT("============================================================\r\n");
@@ -63,6 +68,9 @@ void R_APP_Main(void)
 #elif (APP_DEMO_SELECT == APP_DEMO_UI)
     APP_PRINT("[DEMO] Driver: UI (LVGL 8.3 + EEZ Studio, HOME first)\r\n");
     R_DEMO_Ui_Run();
+#elif (APP_DEMO_SELECT == APP_DEMO_APP)
+    APP_PRINT("[DEMO] Application: Smart AI Relay (LVGL UI + runtime + services)\r\n");
+    R_DEMO_App_Run();
 #elif (APP_DEMO_SELECT == APP_DEMO_LCDTEST)
     APP_PRINT("[DEMO] Diagnostic: multi-controller TFT probe (FSP SPI)\r\n");
     R_DEMO_LcdTest_Run();

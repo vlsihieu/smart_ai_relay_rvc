@@ -127,7 +127,7 @@ void R_DEMO_Ui_Run(void)
     for (;;)
     {
         lvgl_port_handler(R_DEMO_UI_TICK_MS);
-        R_BSP_SoftwareDelay(R_DEMO_UI_TICK_MS, BSP_DELAY_UNITS_MILLISECONDS);
+        lvgl_port_delay_ms(R_DEMO_UI_TICK_MS);
 
         elapsed_ms += R_DEMO_UI_TICK_MS;
         if (elapsed_ms >= R_DEMO_UI_SCREEN_MS)

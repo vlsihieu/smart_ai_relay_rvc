@@ -71,6 +71,15 @@ extern "C" {
 #define R_RS485_DE_POST_TX_US           (0U)                  /**< Optional hold time after TEI before DE=RX (us). */
 #endif
 
+/** [RRS485-CR-008] TXD pin and peripheral mux used by R_RS485_SendBreak() to drive a break condition. Override
+ *  these macros if the RS485 TXD pin or its SCI channel differs from the default SCI3 TXD3 mapping. */
+#ifndef R_RS485_TXD_PIN
+#define R_RS485_TXD_PIN                 (RS485_1_TXD3)
+#endif
+#ifndef R_RS485_TXD_PIN_MUX
+#define R_RS485_TXD_PIN_MUX             (IOPORT_PERIPHERAL_SCI1_3_5_7_9)
+#endif
+
 /** [RRS485-CR-001] 1U: Ignore RX bytes while TX active (self-echo guard when /RE is tied LOW). */
 #ifndef R_RS485_IGNORE_RX_WHILE_TX
 #define R_RS485_IGNORE_RX_WHILE_TX      (1U)
@@ -155,6 +164,13 @@ fsp_err_t R_RS485_GetLineFormat(r_rs485_line_format_t * const p_format);
 fsp_err_t R_RS485_SendBreak(uint16_t duration_ms);
 
 fsp_err_t R_RS485_WriteAsync(uint8_t const * const p_data, uint32_t length);
+/**
+ * Enqueues data and waits up to timeout_ms for TX completion while invoking idle_hook.
+ * timeout_ms == 0U enqueues the data without waiting (same contract as R_RS485_WriteAsync()).
+ * The timeout counts only the wait loop's own 10 us delay steps; time spent inside idle_hook is not
+ * measured because this driver has no tick source. Returns FSP_ERR_TIMEOUT after aborting and flushing TX
+ * on timeout, or FSP_ERR_ABORTED if a queued chunk failed/aborted while waiting.
+ */
 fsp_err_t R_RS485_WriteBlocking(uint8_t const * const p_data,
                                 uint32_t length,
                                 uint32_t timeout_ms,

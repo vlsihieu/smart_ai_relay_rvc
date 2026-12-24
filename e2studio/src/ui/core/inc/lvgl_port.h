@@ -8,17 +8,28 @@ extern "C" {
 #endif
 
 /*******************************************************************************************************************//**
- * @brief Initialises LVGL 8.3 on top of the existing ILI9341 + XPT2046 drivers and loads the EEZ UI
- *        (ui_init() loads SCREEN_ID_MAIN_MENU — the home/menu screen — by default).
- * @note  Must be called after R_DISPLAY_SVC_Init() (SPI opened, rotation set to horizontal 320x240).
+ * @brief Initializes the display service's LVGL port (both EEZ enum/objects and dynamic screens)
+ *        and loads SCREEN_ID_HOME by default. The port also starts the 1 ms SysTick tick source.
+ * @note  Must be called after R_DISPLAY_SVC_Init() (panel ready, rotation set to horizontal 320x240).
  **********************************************************************************************************************/
 void lvgl_port_init(void);
 
 /*******************************************************************************************************************//**
- * @brief Advances the LVGL tick by elapsed_ms and runs lv_task_handler().
- *        Call once per main-loop iteration (the integrator uses a nominal 5 ms period).
+ * @brief Advances LVGL work. With the 1 ms SysTick tick running (normal case) elapsed_ms is ignored; otherwise it
+ *        falls back to lv_tick_inc(elapsed_ms). Call once per main-loop iteration.
  **********************************************************************************************************************/
 void lvgl_port_handler(uint32_t elapsed_ms);
+
+/*******************************************************************************************************************//**
+ * @brief Returns the LVGL millisecond tick (SysTick-driven in normal operation).
+ **********************************************************************************************************************/
+uint32_t lvgl_port_get_tick_ms(void);
+
+/*******************************************************************************************************************//**
+ * @brief Waits until ms milliseconds elapsed using the SysTick tick and WFI (no busy spin). Falls back to
+ *        R_BSP_SoftwareDelay when SysTick is unavailable.
+ **********************************************************************************************************************/
+void lvgl_port_delay_ms(uint32_t ms);
 
 #ifdef __cplusplus
 }

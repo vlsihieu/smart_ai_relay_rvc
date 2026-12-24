@@ -30,8 +30,8 @@
 #define CJM410_DEFAULT_RESPONSE_IDLE_MS      (150U)
 /** Guard interval used when leaving transparent mode. */
 #define CJM410_DEFAULT_COMMAND_GUARD_MS      (1100U)
-/** Timeout used for each fixed-baud AT probe attempt. */
-#define CJM410_PROBE_TIMEOUT_MS              (3000U)
+/** Timeout used for each fixed-baud AT probe attempt (AT+VER= answers in milliseconds when the module is up). */
+#define CJM410_PROBE_TIMEOUT_MS              (1000U)
 /** Timeout used by access-point scan commands. */
 #define CJM410_SCAN_TIMEOUT_MS               (15000U)
 /** Delay allowed for Station association to complete. */
@@ -526,7 +526,6 @@ cjm410_status_t cjm410_auto_probe(cjm410_t * p_driver,
 {
     cjm410_status_t status = CJM410_STATUS_TIMEOUT;
     cjm410_status_t escape_status;
-    bool escaped = false;
 
     g_cjm410_probe_stage                = 0U;
     g_cjm410_probe_last_status          = (int32_t) CJM410_STATUS_NOT_READY;
@@ -551,27 +550,17 @@ cjm410_status_t cjm410_auto_probe(cjm410_t * p_driver,
      * Saved CJM410 settings can boot HSUART directly into transparent data
      * mode.  The driver tracks that state conservatively after initialization
      * and reset, so enter command mode with the documented guard + "+++"
-     * sequence before issuing AT commands.  If a caller already established
-     * command mode, the direct AT+VER= path is used instead.
+     * sequence before issuing AT commands.  The escape is performed inside the
+     * retry loop so a booting module that drops the first escape is retried
+     * instead of aborting the probe, and so each attempt sends at most one
+     * escape sequence (bounded total duration).
      */
-    if (p_driver->transparent_mode)
-    {
-        g_cjm410_probe_stage = 2U;
-        escape_status = cjm410_send_command_mode_escape(p_driver);
-        g_cjm410_probe_last_status = (int32_t) escape_status;
-        if (CJM410_STATUS_OK != escape_status)
-        {
-            p_driver->detected_baudrate = 0U;
-            g_cjm410_probe_stage = 5U;
-            return escape_status;
-        }
-        escaped = true;
-    }
-
     for (g_cjm410_probe_retry_index = 0U;
          g_cjm410_probe_retry_index < CJM410_PROBE_RETRY_COUNT;
          g_cjm410_probe_retry_index++)
     {
+        bool const need_escape = (0U == g_cjm410_probe_retry_index) ? p_driver->transparent_mode : true;
+
         if (0U != g_cjm410_probe_retry_index)
         {
             p_driver->transport.delay_ms(p_driver->transport.p_context,
@@ -579,7 +568,24 @@ cjm410_status_t cjm410_auto_probe(cjm410_t * p_driver,
         }
 
         cjm410_drain_pending(p_driver);
-        g_cjm410_probe_stage = escaped ? 3U : 1U;
+
+        if (need_escape)
+        {
+            g_cjm410_probe_stage = 2U;
+            escape_status = cjm410_send_command_mode_escape(p_driver);
+            g_cjm410_probe_last_status = (int32_t) escape_status;
+            cjm410_drain_pending(p_driver);
+            if (CJM410_STATUS_OK != escape_status)
+            {
+                /* Record the failure and continue with the remaining attempts: the module may still be
+                 * booting and drop the first escape, and a single escape I/O error must not abort the probe. */
+                status = escape_status;
+                g_cjm410_probe_attempt_count++;
+                continue;
+            }
+        }
+
+        g_cjm410_probe_stage = 1U;
         status = cjm410_execute(p_driver,
                                 "AT+VER=",
                                 p_response,
@@ -601,22 +607,6 @@ cjm410_status_t cjm410_auto_probe(cjm410_t * p_driver,
             (CJM410_STATUS_PROTOCOL_ERROR != status))
         {
             break;
-        }
-
-        /* A probe that timed out (or saw only idle garbage) means the module most likely never left
-         * transparent mode — the first escape may have hit a still-booting module. Re-escape before
-         * every retry instead of only once. */
-        {
-            g_cjm410_probe_stage = 2U;
-            escape_status = cjm410_send_command_mode_escape(p_driver);
-            g_cjm410_probe_last_status = (int32_t) escape_status;
-            if (CJM410_STATUS_OK != escape_status)
-            {
-                p_driver->detected_baudrate = 0U;
-                g_cjm410_probe_stage = 5U;
-                return escape_status;
-            }
-            escaped = true;
         }
     }
 
@@ -663,13 +653,55 @@ cjm410_status_t cjm410_response_payload_get(char const * p_response,
         return CJM410_STATUS_INVALID_ARG;
     }
 
-    p_ok = cjm410_find_case(p_response, "+ok");
+    /* Anchor the +ok record to the start of a response line so payload text or status strings that
+     * merely contain "+ok" mid-line cannot be mistaken for the terminal record. */
+    p_ok = NULL;
+    {
+        char const * p_line = p_response;
+
+        while ('\0' != *p_line)
+        {
+            char const * p_trim = p_line;
+
+            while ((' ' == *p_trim) || ('\t' == *p_trim))
+            {
+                p_trim++;
+            }
+
+            if (cjm410_line_starts_case(p_trim, "+ok"))
+            {
+                char const * p_after = p_trim + 3;
+
+                if (('=' == *p_after) || ('\0' == *p_after) || ('\r' == *p_after) ||
+                    ('\n' == *p_after) || (' ' == *p_after) || ('\t' == *p_after))
+                {
+                    p_ok = p_after;
+                    break;
+                }
+            }
+
+            while (('\0' != *p_line) && ('\r' != *p_line) && ('\n' != *p_line))
+            {
+                p_line++;
+            }
+            while (('\r' == *p_line) || ('\n' == *p_line))
+            {
+                p_line++;
+            }
+        }
+    }
+
     if (NULL == p_ok)
     {
         p_payload[0] = '\0';
         return CJM410_STATUS_PROTOCOL_ERROR;
     }
-    p_ok += 3;
+
+    while ((' ' == *p_ok) || ('\t' == *p_ok))
+    {
+        p_ok++;
+    }
+
     if ('=' != *p_ok)
     {
         p_payload[0] = '\0';
@@ -763,7 +795,9 @@ cjm410_status_t cjm410_enter_transparent_mode(cjm410_t * p_driver)
 
     /*
      * FW 3.0.8 answers ATO= with "Entering data mode" rather than a +ok line.
-     * Send the documented command raw and do not run it through the +ok parser.
+     * Send the documented command raw and confirm the mode switch by reading
+     * the response within the configured command timeout instead of blindly
+     * assuming success after a fixed delay.
      */
     cjm410_drain_pending(p_driver);
     if (0 != p_driver->transport.write(p_driver->transport.p_context,
@@ -774,7 +808,63 @@ cjm410_status_t cjm410_enter_transparent_mode(cjm410_t * p_driver)
         return CJM410_STATUS_IO_ERROR;
     }
 
-    p_driver->transport.delay_ms(p_driver->transport.p_context, 250U);
+    {
+        uint32_t const wait_ms = (p_driver->config.command_timeout_ms >= 250U)
+                                     ? p_driver->config.command_timeout_ms : 250U;
+        uint32_t elapsed_ms = 0U;
+        char     resp[48];
+        size_t   resp_len = 0U;
+        bool     confirmed = false;
+        bool     error_seen = false;
+
+        resp[0] = '\0';
+
+        while ((!confirmed) && (!error_seen) && (elapsed_ms < wait_ms))
+        {
+            uint8_t buf[16];
+            size_t  count = p_driver->transport.read(p_driver->transport.p_context, buf, sizeof(buf));
+            size_t  index;
+
+            for (index = 0U; index < count; index++)
+            {
+                char const ch = (char) buf[index];
+
+                if (((unsigned char) ch >= 0x20U) && ((unsigned char) ch <= 0x7EU) &&
+                    ((resp_len + 1U) < sizeof(resp)))
+                {
+                    resp[resp_len++] = ch;
+                    resp[resp_len]   = '\0';
+                }
+            }
+
+            if ((NULL != cjm410_find_case(resp, "data mode")) ||
+                (NULL != cjm410_find_case(resp, "transparent")) ||
+                (NULL != cjm410_find_case(resp, "+ok")))
+            {
+                confirmed = true;
+            }
+            else if (NULL != cjm410_find_case(resp, "err"))
+            {
+                error_seen = true;
+            }
+            else
+            {
+                p_driver->transport.delay_ms(p_driver->transport.p_context, 1U);
+                elapsed_ms++;
+            }
+        }
+
+        if (error_seen)
+        {
+            return CJM410_STATUS_AT_ERROR;
+        }
+
+        if (!confirmed)
+        {
+            return CJM410_STATUS_TIMEOUT;
+        }
+    }
+
     p_driver->transparent_mode = true;
     cjm410_drain_pending(p_driver);
     return CJM410_STATUS_OK;
@@ -1809,8 +1899,9 @@ cjm410_status_t cjm410_mqtt_disconnect(cjm410_t * p_driver)
  * Publishes an MQTT payload to a topic.
  *
  * @param[in,out] p_driver  CJM410 portable driver instance.
- * @param[in] p_topic  Null-terminated MQTT topic.
- * @param[in] p_message  Null-terminated MQTT message payload.
+ * @param[in] p_topic  Null-terminated MQTT topic (printable ASCII, 1..128 chars, no comma).
+ * @param[in] p_message  Null-terminated MQTT message payload (printable ASCII, 0..255 chars, no comma). Commas
+ *                      and control characters are rejected because AT+MQTTPUB is a comma-separated command.
  * @param[in] message_id  MQTT packet identifier.
  * @param[in] qos  MQTT quality-of-service level.
  * @param[in] retained  True to request MQTT retained-message delivery.
@@ -2245,7 +2336,9 @@ cjm410_status_t cjm410_set_hsuart_config(cjm410_t * p_driver,
     {
         uint32_t const previous_baudrate = p_driver->detected_baudrate;
 
-        /* The module has applied the new rate from this point on, whether or not the MCU hook succeeds. */
+        /* The module has already applied the new rate from this point on, whether or not the MCU hook
+         * succeeds, so detected_baudrate must track the module (new rate); a hook failure is returned to
+         * the caller because the MCU UART is then out of sync until the platform recovers it. */
         p_driver->detected_baudrate = baudrate;
 
         if ((baudrate != previous_baudrate) && (NULL != p_driver->transport.set_baud))
@@ -2778,7 +2871,29 @@ static bool cjm410_utc_offset_valid(char const * p_offset)
     }
     hour   = ((uint32_t) (p_offset[4] - '0') * 10U) + (uint32_t) (p_offset[5] - '0');
     minute = ((uint32_t) (p_offset[7] - '0') * 10U) + (uint32_t) (p_offset[8] - '0');
-    return (hour <= 14U) && (minute <= 59U);
+
+    if ((hour > 14U) || (minute > 59U))
+    {
+        return false;
+    }
+
+    /* Real-world UTC offsets span -12:00 .. +14:00; reject +14:xx and -12:xx with non-zero minutes. */
+    if ((14U == hour) && (0U != minute))
+    {
+        return false;
+    }
+
+    if (('-' == p_offset[3]) && (hour > 12U))
+    {
+        return false;
+    }
+
+    if (('-' == p_offset[3]) && (12U == hour) && (0U != minute))
+    {
+        return false;
+    }
+
+    return true;
 }
 
 /*******************************************************************************************************************//**

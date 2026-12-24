@@ -1,11 +1,43 @@
 /* generated HAL source file - do not edit */
 #include "hal_data.h"
+wdt_instance_ctrl_t g_wdt0_ctrl;
+
+const wdt_cfg_t g_wdt0_cfg =
+{ .timeout = WDT_TIMEOUT_16384,
+  .clock_division = WDT_CLOCK_DIVISION_128,
+  .window_start = WDT_WINDOW_START_100,
+  .window_end = WDT_WINDOW_END_0,
+  .reset_control = WDT_RESET_CONTROL_RESET,
+  .stop_control = WDT_STOP_CONTROL_ENABLE,
+  .p_callback = NULL, };
+
+/* Instance structure to use this module. */
+const wdt_instance_t g_wdt0 =
+{ .p_ctrl = &g_wdt0_ctrl, .p_cfg = &g_wdt0_cfg, .p_api = &g_wdt_on_wdt };
+flash_hp_instance_ctrl_t g_flash0_ctrl;
+const flash_cfg_t g_flash0_cfg =
+{ .data_flash_bgo = false, .p_callback = NULL, .p_context = NULL,
+#if defined(VECTOR_NUMBER_FCU_FRDYI)
+    .irq                 = VECTOR_NUMBER_FCU_FRDYI,
+#else
+  .irq = FSP_INVALID_VECTOR,
+#endif
+#if defined(VECTOR_NUMBER_FCU_FIFERR)
+    .err_irq             = VECTOR_NUMBER_FCU_FIFERR,
+#else
+  .err_irq = FSP_INVALID_VECTOR,
+#endif
+  .err_ipl = (BSP_IRQ_DISABLED),
+  .ipl = (BSP_IRQ_DISABLED), };
+/* Instance structure to use this module. */
+const flash_instance_t g_flash0 =
+{ .p_ctrl = &g_flash0_ctrl, .p_cfg = &g_flash0_cfg, .p_api = &g_flash_on_flash_hp };
 sci_uart_instance_ctrl_t g_uart_rs485_ctrl;
 
 baud_setting_t g_uart_rs485_baud_setting =
         {
-        /* Baud rate calculated with 0.394% error. */.semr_baudrate_bits_b.abcse = 0,
-          .semr_baudrate_bits_b.abcs = 0, .semr_baudrate_bits_b.bgdm = 1, .cks = 0, .brr = 4, .mddr = (uint8_t) 235, .semr_baudrate_bits_b.brme =
+        /* Baud rate calculated with 0.014% error. */.semr_baudrate_bits_b.abcse = 0,
+          .semr_baudrate_bits_b.abcs = 0, .semr_baudrate_bits_b.bgdm = 1, .cks = 0, .brr = 38, .mddr = (uint8_t) 230, .semr_baudrate_bits_b.brme =
                   true };
 
 /** UART extended configuration for UARTonSCI HAL driver */
@@ -291,8 +323,8 @@ sci_uart_instance_ctrl_t g_uart_husky_ctrl;
 
 baud_setting_t g_uart_husky_baud_setting =
         {
-        /* Baud rate calculated with 0.001% error. */.semr_baudrate_bits_b.abcse = 0,
-          .semr_baudrate_bits_b.abcs = 0, .semr_baudrate_bits_b.bgdm = 1, .cks = 0, .brr = 58, .mddr = (uint8_t) 232, .semr_baudrate_bits_b.brme =
+        /* Baud rate calculated with 0.009% error. */.semr_baudrate_bits_b.abcse = 0,
+          .semr_baudrate_bits_b.abcs = 0, .semr_baudrate_bits_b.bgdm = 1, .cks = 1, .brr = 87, .mddr = (uint8_t) 173, .semr_baudrate_bits_b.brme =
                   true };
 
 /** UART extended configuration for UARTonSCI HAL driver */
@@ -365,8 +397,8 @@ sci_uart_instance_ctrl_t g_uart_cjm410_ctrl;
 
 baud_setting_t g_uart_cjm410_baud_setting =
         {
-        /* Baud rate calculated with 0.394% error. */.semr_baudrate_bits_b.abcse = 0,
-          .semr_baudrate_bits_b.abcs = 0, .semr_baudrate_bits_b.bgdm = 1, .cks = 0, .brr = 4, .mddr = (uint8_t) 235, .semr_baudrate_bits_b.brme =
+        /* Baud rate calculated with 0.014% error. */.semr_baudrate_bits_b.abcse = 0,
+          .semr_baudrate_bits_b.abcs = 0, .semr_baudrate_bits_b.bgdm = 1, .cks = 0, .brr = 38, .mddr = (uint8_t) 230, .semr_baudrate_bits_b.brme =
                   true };
 
 /** UART extended configuration for UARTonSCI HAL driver */
@@ -463,6 +495,40 @@ void g_spi_master_rx_transfer_callback (dmac_callback_args_t * p_args)
 #endif
 #undef RA_NOT_DEFINED
 
+/* D2-DTC-001 (hand-wired equivalent of the FSP-generated DTC stack; re-apply after Configurator regenerate):
+ * SPI0 TX DTC. r_spi_transfer_config() overwrites transfer_settings_word + p_dest at R_SPI_Open time and
+ * reconfigures src/length on every write, so the initial settings word/src/dest stay zeroed here.
+ * Activation source is the SPI0 TXI IRQ number (VECTOR_NUMBER_SPI0_TXI), NOT the ELC event number.
+ * RX intentionally stays NULL: the RXI ISR counts bytes and the TEI ISR completes the transfer. */
+dtc_instance_ctrl_t g_transfer_tx_ctrl;
+
+transfer_info_t g_transfer_tx_info DTC_TRANSFER_INFO_ALIGNMENT =
+{
+    .transfer_settings_word = 0U,
+    .p_src                  = NULL,
+    .p_dest                 = NULL,
+    .num_blocks             = 0U,
+    .length                 = 0U,
+};
+
+const dtc_extended_cfg_t g_transfer_tx_ext_cfg =
+{
+    .activation_source = VECTOR_NUMBER_SPI0_TXI,
+};
+
+const transfer_cfg_t g_transfer_tx_cfg =
+{
+    .p_info   = &g_transfer_tx_info,
+    .p_extend = &g_transfer_tx_ext_cfg,
+};
+
+const transfer_instance_t g_transfer_tx =
+{
+    .p_ctrl = &g_transfer_tx_ctrl,
+    .p_cfg  = &g_transfer_tx_cfg,
+    .p_api  = &g_transfer_on_dtc,
+};
+
 spi_instance_ctrl_t g_spi_master_ctrl;
 
 /** SPI extended configuration for SPI HAL driver */
@@ -476,7 +542,7 @@ const spi_extended_cfg_t g_spi_master_ext_cfg =
   .byte_swap = SPI_BYTE_SWAP_DISABLE,
   .spck_div =
   {
-  /* Actual calculated bitrate: 5000000. */.spbr = 0,
+  /* Actual calculated bitrate: 20000000. */.spbr = 1,
     .brdv = 0 },
   .spck_delay = SPI_DELAY_COUNT_1,
   .ssl_negation_delay = SPI_DELAY_COUNT_1,

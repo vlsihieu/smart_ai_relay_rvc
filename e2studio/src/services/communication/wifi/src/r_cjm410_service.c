@@ -23,6 +23,7 @@
 typedef struct st_r_cjm410_svc_port
 {
     volatile bool            opened;
+    volatile bool            initializing; /**< True while R_CJM410_SVC_Init() is still inside cjm410_init(). */
     volatile uint8_t         rx_ring[R_CJM410_SVC_RX_RING_SIZE];
     volatile uint16_t        rx_head;
     volatile uint16_t        rx_tail;
@@ -75,7 +76,7 @@ cjm410_status_t R_CJM410_SVC_Init(r_cjm410_svc_idle_hook_t idle_hook)
     cjm410_status_t    status;
     fsp_err_t          err;
 
-    if (g_r_cjm410_svc_port.opened)
+    if (g_r_cjm410_svc_port.opened || g_r_cjm410_svc_port.initializing)
     {
         return CJM410_STATUS_BUSY;
     }
@@ -83,6 +84,7 @@ cjm410_status_t R_CJM410_SVC_Init(r_cjm410_svc_idle_hook_t idle_hook)
     memset(&g_r_cjm410_svc_port, 0, sizeof(g_r_cjm410_svc_port));
     memset(&g_r_cjm410_svc_diag, 0, sizeof(g_r_cjm410_svc_diag));
 
+    g_r_cjm410_svc_port.initializing   = true;
     g_r_cjm410_svc_port.idle_hook      = idle_hook;
     g_r_cjm410_svc_diag.uart_tx_done   = true;
     g_r_cjm410_svc_diag.uart_open_err  = FSP_SUCCESS;
@@ -93,6 +95,7 @@ cjm410_status_t R_CJM410_SVC_Init(r_cjm410_svc_idle_hook_t idle_hook)
     g_r_cjm410_svc_diag.uart_open_err = err;
     if (FSP_SUCCESS != err)
     {
+        g_r_cjm410_svc_port.initializing = false;
         r_cjm410_svc_record_status(CJM410_STATUS_IO_ERROR);
         return CJM410_STATUS_IO_ERROR;
     }
@@ -102,7 +105,8 @@ cjm410_status_t R_CJM410_SVC_Init(r_cjm410_svc_idle_hook_t idle_hook)
     if (!g_r_cjm410_svc_diag.uart_rx_started)
     {
         (void) R_SCI_UART_Close(&R_CJM410_SVC_UART_CTRL);
-        g_r_cjm410_svc_port.opened = false;
+        g_r_cjm410_svc_port.opened       = false;
+        g_r_cjm410_svc_port.initializing = false;
         r_cjm410_svc_record_status(CJM410_STATUS_IO_ERROR);
         return CJM410_STATUS_IO_ERROR;
     }
@@ -117,6 +121,7 @@ cjm410_status_t R_CJM410_SVC_Init(r_cjm410_svc_idle_hook_t idle_hook)
 #endif
 
     status = cjm410_init(&g_r_cjm410_svc_port.driver, &transport, NULL);
+    g_r_cjm410_svc_port.initializing = false;
     if (CJM410_STATUS_OK != status)
     {
         (void) R_SCI_UART_Close(&R_CJM410_SVC_UART_CTRL);
@@ -133,23 +138,38 @@ cjm410_status_t R_CJM410_SVC_Init(r_cjm410_svc_idle_hook_t idle_hook)
  **********************************************************************************************************************/
 cjm410_status_t R_CJM410_SVC_Close(void)
 {
+    cjm410_status_t status;
+
+    if (g_r_cjm410_svc_port.initializing)
+    {
+        return CJM410_STATUS_BUSY;
+    }
+
     if (!g_r_cjm410_svc_port.opened)
     {
         return CJM410_STATUS_NOT_READY;
     }
 
-    (void) cjm410_deinit(&g_r_cjm410_svc_port.driver);
+    status = cjm410_deinit(&g_r_cjm410_svc_port.driver);
+    if (CJM410_STATUS_BUSY == status)
+    {
+        /* Foreground AT command still active: keep driver/UART intact so the caller can retry later. */
+        return status;
+    }
+
     (void) R_SCI_UART_Close(&R_CJM410_SVC_UART_CTRL);
     memset(&g_r_cjm410_svc_port, 0, sizeof(g_r_cjm410_svc_port));
     g_r_cjm410_svc_diag.uart_rx_started = false;
     g_r_cjm410_svc_diag.uart_tx_done    = true;
 
-    return CJM410_STATUS_OK;
+    return (CJM410_STATUS_OK == status) ? CJM410_STATUS_OK : status;
 }
 
 bool R_CJM410_SVC_IsReady(void)
 {
-    return g_r_cjm410_svc_port.opened && g_r_cjm410_svc_port.driver.initialized;
+    return (!g_r_cjm410_svc_port.initializing) &&
+           g_r_cjm410_svc_port.opened &&
+           g_r_cjm410_svc_port.driver.initialized;
 }
 
 bool R_CJM410_SVC_IsTransparent(void)
@@ -159,7 +179,8 @@ bool R_CJM410_SVC_IsTransparent(void)
 
 cjm410_t * R_CJM410_SVC_GetDriver(void)
 {
-    return g_r_cjm410_svc_port.opened ? &g_r_cjm410_svc_port.driver : NULL;
+    return ((!g_r_cjm410_svc_port.initializing) && g_r_cjm410_svc_port.opened)
+               ? &g_r_cjm410_svc_port.driver : NULL;
 }
 
 /*******************************************************************************************************************//**
@@ -580,14 +601,22 @@ static void r_cjm410_svc_push_rx_byte_isr(uint8_t byte)
     }
 }
 
+/*
+ * Transport write callback: queues bytes with FSP SCI UART and waits for the TX-COMPLETE ISR flag.
+ * Returns 0 on success, -1 on any failure (invalid argument, FSP write error, or timeout after aborting TX);
+ * the portable CJM410 driver only distinguishes zero from non-zero.
+ *
+ * timeout_ms is counted in 10 x 100 us polling steps. Time spent inside idle_hook() or the FSP write call is
+ * not measured because this adapter has no tick source, so the effective wall time can exceed timeout_ms.
+ * timeout_ms == 0 performs a single non-blocking completion check before aborting.
+ */
 static int32_t r_cjm410_svc_transport_write(void * p_context,
                                             uint8_t const * p_data,
                                             size_t length,
                                             uint32_t timeout_ms)
 {
     fsp_err_t err;
-    uint32_t  elapsed_ms = 0U;
-    uint32_t  sub_us     = 0U;
+    uint32_t  budget;
 
     (void) p_context;
 
@@ -595,6 +624,8 @@ static int32_t r_cjm410_svc_transport_write(void * p_context,
     {
         return -1;
     }
+
+    budget = (timeout_ms > (UINT32_MAX / 10U)) ? UINT32_MAX : (timeout_ms * 10U);
 
     g_r_cjm410_svc_diag.uart_tx_done = false;
     err = R_SCI_UART_Write(&R_CJM410_SVC_UART_CTRL, p_data, (uint32_t) length);
@@ -607,7 +638,7 @@ static int32_t r_cjm410_svc_transport_write(void * p_context,
 
     while (!g_r_cjm410_svc_diag.uart_tx_done)
     {
-        if (NULL != g_r_cjm410_svc_port.idle_hook)
+        if ((!g_r_cjm410_svc_port.initializing) && (NULL != g_r_cjm410_svc_port.idle_hook))
         {
             g_r_cjm410_svc_port.idle_hook();
         }
@@ -617,20 +648,15 @@ static int32_t r_cjm410_svc_transport_write(void * p_context,
             break;
         }
 
-        if (elapsed_ms >= timeout_ms)
+        if (0U == budget)
         {
             (void) R_SCI_UART_Abort(&R_CJM410_SVC_UART_CTRL, UART_DIR_TX);
             g_r_cjm410_svc_diag.uart_tx_done = true;
             return -1;
         }
 
-        R_BSP_SoftwareDelay(50U, BSP_DELAY_UNITS_MICROSECONDS);
-        sub_us += 50U;
-        if (sub_us >= 1000U)
-        {
-            sub_us -= 1000U;
-            elapsed_ms++;
-        }
+        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MICROSECONDS);
+        budget--;
     }
 
     return 0;
@@ -669,23 +695,22 @@ static size_t r_cjm410_svc_transport_read(void * p_context, uint8_t * p_data, si
     return count;
 }
 
+/* Blocking delay callback: keeps the application idle hook serviced once per millisecond while the driver
+ * waits out module boot/guard intervals. The MCU has no other work it can safely interleave here without
+ * re-entering the CJM410 command engine, so a busy-wait with hook callbacks is intentional. */
 static void r_cjm410_svc_transport_delay_ms(void * p_context, uint32_t delay_ms)
 {
     uint32_t ms;
-    uint32_t step;
 
     (void) p_context;
 
     for (ms = 0U; ms < delay_ms; ms++)
     {
-        for (step = 0U; step < 20U; step++)
+        if ((!g_r_cjm410_svc_port.initializing) && (NULL != g_r_cjm410_svc_port.idle_hook))
         {
-            if (NULL != g_r_cjm410_svc_port.idle_hook)
-            {
-                g_r_cjm410_svc_port.idle_hook();
-            }
-            R_BSP_SoftwareDelay(50U, BSP_DELAY_UNITS_MICROSECONDS);
+            g_r_cjm410_svc_port.idle_hook();
         }
+        R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MILLISECONDS);
     }
 }
 

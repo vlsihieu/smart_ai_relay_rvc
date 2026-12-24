@@ -4,13 +4,19 @@
 
 # Add inputs and outputs from these tool invocations to the build variables 
 C_SRCS += \
-../src/services/system/src/r_system_service.c 
+../src/services/system/src/r_storage_flash.c \
+../src/services/system/src/r_system_service.c \
+../src/services/system/src/r_wdt_ext.c 
 
 C_DEPS += \
-./src/services/system/src/r_system_service.d 
+./src/services/system/src/r_storage_flash.d \
+./src/services/system/src/r_system_service.d \
+./src/services/system/src/r_wdt_ext.d 
 
 OBJS += \
-./src/services/system/src/r_system_service.o 
+./src/services/system/src/r_storage_flash.o \
+./src/services/system/src/r_system_service.o \
+./src/services/system/src/r_wdt_ext.o 
 
 SREC += \
 spi_ek_ra6m5_ep.srec 

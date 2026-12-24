@@ -1,4 +1,4 @@
-/*******************************************************************************************************************//**
+﻿/*******************************************************************************************************************//**
  * @file r_app_config.h
  * @brief Build-time selection of the standalone driver demo (one driver per build).
  *
@@ -22,18 +22,37 @@ extern "C" {
 #define APP_DEMO_RELAY       2   /**< 8 relay outputs (R_RELAY / R_RELAY_SVC)       */
 #define APP_DEMO_IOPIN       3   /**< 12 opto inputs (R_IOPIN / R_IOPIN_SVC)        */
 #define APP_DEMO_DISPLAY     4   /**< ILI9341 LCD + GFX + XPT2046 touch             */
-#define APP_DEMO_RTC         5   /**< DS1307 RTC over IIC1 (R_RTC / R_RTC_SVC)      */
+#define APP_DEMO_RTC         5   /**< DS1307 RTC over IIC0 (P400/P401) (R_RTC / R_RTC_SVC)      */
 #define APP_DEMO_RS485       6   /**< RS485 half-duplex (R_RS485 / R_RS485_SVC)    */
 #define APP_DEMO_CAMERA      7   /**< HuskyLens AI camera (R_HUSKY / R_HUSKY_SVC)  */
 #define APP_DEMO_WIFI        8   /**< CJM410 WiFi AT engine (R_CJM410 / service)    */
 #define APP_DEMO_USB         9   /**< USB CDC-ACM driver (R_USB_CDC_*)              */
 #define APP_DEMO_UI          10  /**< LVGL 8.3 + EEZ Studio UI (uses display)       */
 #define APP_DEMO_LCDTEST     11  /**< Bit-bang ILI9341 pin-mapping test             */
+#define APP_DEMO_APP         12  /**< Smart AI Relay app: LVGL UI + runtime + services */
 
 /* >>> EDIT THIS ONE LINE TO PICK THE DRIVER DEMO <<< */
 #ifndef APP_DEMO_SELECT
 #define APP_DEMO_SELECT      APP_DEMO_LCDTEST
 #endif
+
+/* ===================================================================================================================
+ * Input mode: how the operator drives the Smart AI Relay UI (product APP_DEMO_APP; also gates the LVGL port).
+ *   APP_INPUT_MODE_BOTH     - 7 hardware keys + touch screen (default, both paths fully active)
+ *   APP_INPUT_MODE_BUTTONS  - hardware keys only: touch panel is never polled, calibration start is refused
+ *   APP_INPUT_MODE_TOUCH    - touch screen only: button service is never opened polled, key cursor stays hidden
+ * Both paths are complete implementations; this macro only selects which one(s) are live in the build.
+ * =================================================================================================================== */
+#define APP_INPUT_MODE_BOTH        (0)
+#define APP_INPUT_MODE_BUTTONS     (1)
+#define APP_INPUT_MODE_TOUCH       (2)
+
+/* >>> EDIT THIS ONE LINE TO PICK THE INPUT MODE <<< */
+#define APP_INPUT_MODE_SELECT      APP_INPUT_MODE_BOTH
+
+/** Derived enables (1 = path live). Consumed by r_app_runtime.c, r_ui_adapter.c and lvgl_port.c. */
+#define APP_INPUT_BTN_ENABLED      (APP_INPUT_MODE_SELECT != APP_INPUT_MODE_TOUCH)
+#define APP_INPUT_TOUCH_ENABLED    (APP_INPUT_MODE_SELECT != APP_INPUT_MODE_BUTTONS)
 
 /* ===================================================================================================================
  * Per-demo options

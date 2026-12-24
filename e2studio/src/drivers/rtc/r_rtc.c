@@ -35,6 +35,10 @@
 #define R_RTC_SECONDS_PER_HOUR          (3600UL)
 #define R_RTC_SECONDS_PER_MINUTE        (60UL)
 
+/** [RRTC-CR-015] I2C completion polling step and conversion from millisecond timeout budget. */
+#define R_RTC_POLL_STEP_US              (100U)
+#define R_RTC_POLL_STEPS_PER_MS         (10U)
+
 /***********************************************************************************************************************
  * Private function declarations
  **********************************************************************************************************************/
@@ -42,13 +46,19 @@ static bool           r_rtc_bcd_to_bin(uint8_t bcd, uint8_t * const p_bin);
 static uint8_t        r_rtc_bin_to_bcd(uint8_t bin);
 static bool           r_rtc_is_leap_year(uint16_t year);
 static uint8_t        r_rtc_days_in_month(uint16_t year, uint8_t month);
+static uint32_t       r_rtc_timeout_to_budget(uint32_t timeout_ms);
+static r_rtc_status_t r_rtc_i2c_wait(r_rtc_t * const p_driver,
+                                     bool is_tx,
+                                     uint32_t * const p_budget_100us);
 static r_rtc_status_t r_rtc_i2c_write(r_rtc_t * const p_driver,
                                       uint8_t const * const p_data,
                                       uint32_t length,
-                                      bool restart);
+                                      bool restart,
+                                      uint32_t * const p_budget_100us);
 static r_rtc_status_t r_rtc_i2c_read(r_rtc_t * const p_driver,
                                      uint8_t * const p_data,
-                                     uint32_t length);
+                                     uint32_t length,
+                                     uint32_t * const p_budget_100us);
 static r_rtc_status_t r_rtc_reg_read(r_rtc_t * const p_driver,
                                      uint8_t reg_addr,
                                      uint8_t * const p_data,
@@ -115,14 +125,13 @@ fsp_err_t R_RTC_Init(r_rtc_t * const p_driver,
     {
         p_driver->transport_opened_by_driver = true;
     }
-    else if (FSP_ERR_ALREADY_OPEN == err)
-    {
-        p_driver->transport_opened_by_driver = false;
-    }
     else
     {
+        /* Never hijack an I2C instance already owned by another driver/service (e.g., ALREADY_OPEN):
+         * taking over its callback and slave address would corrupt the other owner's transactions. */
         p_driver->last_fsp_error = err;
-        p_driver->p_i2c          = NULL;
+        p_driver->transport_opened_by_driver = false;
+        p_driver->p_i2c                      = NULL;
         return err;
     }
 
@@ -700,13 +709,79 @@ static uint8_t r_rtc_days_in_month(uint16_t year, uint8_t month)
  * @brief Performs a blocking I2C master write bounded by p_driver->timeout_ms via direct R_IIC_MASTER_Write().
  * @req RRTC-CR-013, RRTC-CR-015
  **********************************************************************************************************************/
+static uint32_t r_rtc_timeout_to_budget(uint32_t timeout_ms)
+{
+    if (timeout_ms > (UINT32_MAX / R_RTC_POLL_STEPS_PER_MS))
+    {
+        return UINT32_MAX;
+    }
+
+    return timeout_ms * R_RTC_POLL_STEPS_PER_MS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Polls the active I2C transfer completion flags until done, aborted, or the shared 100 us budget runs out.
+ * @req RRTC-CR-013, RRTC-CR-015
+ **********************************************************************************************************************/
+static r_rtc_status_t r_rtc_i2c_wait(r_rtc_t * const p_driver,
+                                     bool is_tx,
+                                     uint32_t * const p_budget_100us)
+{
+    while ((*p_budget_100us) > 0U)
+    {
+        if (is_tx ? p_driver->i2c_tx_done : p_driver->i2c_rx_done)
+        {
+            return R_RTC_STATUS_OK;
+        }
+
+        if (p_driver->i2c_aborted)
+        {
+            p_driver->last_fsp_error = FSP_ERR_ABORTED;
+            return R_RTC_STATUS_I2C_ABORTED;
+        }
+
+        R_BSP_SoftwareDelay(R_RTC_POLL_STEP_US, BSP_DELAY_UNITS_MICROSECONDS);
+        (*p_budget_100us)--;
+    }
+
+    /* Callback may have completed during the final delay step. */
+    if (is_tx ? p_driver->i2c_tx_done : p_driver->i2c_rx_done)
+    {
+        return R_RTC_STATUS_OK;
+    }
+
+    if (p_driver->i2c_aborted)
+    {
+        p_driver->last_fsp_error = FSP_ERR_ABORTED;
+        return R_RTC_STATUS_I2C_ABORTED;
+    }
+
+    /* Abort the dangling transfer, otherwise every later transaction fails with FSP_ERR_IN_USE. */
+    (void) R_IIC_MASTER_Abort(R_RTC_I2C_CTRL);
+    if (is_tx)
+    {
+        p_driver->i2c_tx_done = false;
+    }
+    else
+    {
+        p_driver->i2c_rx_done = false;
+    }
+    p_driver->i2c_aborted    = false;
+    p_driver->last_fsp_error = FSP_ERR_TIMEOUT;
+    return R_RTC_STATUS_TIMEOUT;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Performs a blocking I2C master write bounded by the shared timeout budget via R_IIC_MASTER_Write().
+ * @req RRTC-CR-013, RRTC-CR-015
+ **********************************************************************************************************************/
 static r_rtc_status_t r_rtc_i2c_write(r_rtc_t * const p_driver,
                                       uint8_t const * const p_data,
                                       uint32_t length,
-                                      bool restart)
+                                      bool restart,
+                                      uint32_t * const p_budget_100us)
 {
     fsp_err_t err;
-    uint32_t  elapsed_ms = 0U;
 
     p_driver->i2c_tx_done = false;
     p_driver->i2c_aborted = false;
@@ -722,39 +797,19 @@ static r_rtc_status_t r_rtc_i2c_write(r_rtc_t * const p_driver,
         return R_RTC_STATUS_FSP_ERROR;
     }
 
-    while ((!p_driver->i2c_tx_done) && (!p_driver->i2c_aborted) && (elapsed_ms < p_driver->timeout_ms))
-    {
-        R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MILLISECONDS);
-        elapsed_ms++;
-    }
-
-    if (p_driver->i2c_aborted)
-    {
-        return R_RTC_STATUS_I2C_ABORTED;
-    }
-
-    if (!p_driver->i2c_tx_done)
-    {
-        /* Abort the dangling transfer, otherwise every later transaction fails with FSP_ERR_IN_USE. */
-        (void) R_IIC_MASTER_Abort(R_RTC_I2C_CTRL);
-        p_driver->i2c_tx_done  = false;
-        p_driver->i2c_aborted  = false;
-        return R_RTC_STATUS_TIMEOUT;
-    }
-
-    return R_RTC_STATUS_OK;
+    return r_rtc_i2c_wait(p_driver, true, p_budget_100us);
 }
 
 /*******************************************************************************************************************//**
- * @brief Performs a blocking I2C master read bounded by p_driver->timeout_ms via direct R_IIC_MASTER_Read().
+ * @brief Performs a blocking I2C master read bounded by the shared timeout budget via R_IIC_MASTER_Read().
  * @req RRTC-CR-013, RRTC-CR-015
  **********************************************************************************************************************/
 static r_rtc_status_t r_rtc_i2c_read(r_rtc_t * const p_driver,
                                      uint8_t * const p_data,
-                                     uint32_t length)
+                                     uint32_t length,
+                                     uint32_t * const p_budget_100us)
 {
     fsp_err_t err;
-    uint32_t  elapsed_ms = 0U;
 
     p_driver->i2c_rx_done = false;
     p_driver->i2c_aborted = false;
@@ -770,27 +825,7 @@ static r_rtc_status_t r_rtc_i2c_read(r_rtc_t * const p_driver,
         return R_RTC_STATUS_FSP_ERROR;
     }
 
-    while ((!p_driver->i2c_rx_done) && (!p_driver->i2c_aborted) && (elapsed_ms < p_driver->timeout_ms))
-    {
-        R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MILLISECONDS);
-        elapsed_ms++;
-    }
-
-    if (p_driver->i2c_aborted)
-    {
-        return R_RTC_STATUS_I2C_ABORTED;
-    }
-
-    if (!p_driver->i2c_rx_done)
-    {
-        /* Abort the dangling transfer, otherwise every later transaction fails with FSP_ERR_IN_USE. */
-        (void) R_IIC_MASTER_Abort(R_RTC_I2C_CTRL);
-        p_driver->i2c_rx_done  = false;
-        p_driver->i2c_aborted  = false;
-        return R_RTC_STATUS_TIMEOUT;
-    }
-
-    return R_RTC_STATUS_OK;
+    return r_rtc_i2c_wait(p_driver, false, p_budget_100us);
 }
 
 /*******************************************************************************************************************//**
@@ -803,14 +838,15 @@ static r_rtc_status_t r_rtc_reg_read(r_rtc_t * const p_driver,
                                      uint32_t length)
 {
     r_rtc_status_t status;
+    uint32_t       budget_100us = r_rtc_timeout_to_budget(p_driver->timeout_ms);
 
-    status = r_rtc_i2c_write(p_driver, &reg_addr, 1U, true);
+    status = r_rtc_i2c_write(p_driver, &reg_addr, 1U, true, &budget_100us);
     if (R_RTC_STATUS_OK != status)
     {
         return status;
     }
 
-    return r_rtc_i2c_read(p_driver, p_data, length);
+    return r_rtc_i2c_read(p_driver, p_data, length, &budget_100us);
 }
 
 /*******************************************************************************************************************//**
@@ -822,7 +858,8 @@ static r_rtc_status_t r_rtc_reg_write(r_rtc_t * const p_driver,
                                       uint8_t const * const p_data,
                                       uint32_t length)
 {
-    uint8_t tx_buf[R_RTC_RAM_SIZE_BYTES + 1U];
+    uint8_t  tx_buf[R_RTC_RAM_SIZE_BYTES + 1U];
+    uint32_t budget_100us = r_rtc_timeout_to_budget(p_driver->timeout_ms);
 
     if ((0U == length) || (length > R_RTC_RAM_SIZE_BYTES) || (NULL == p_data))
     {
@@ -832,7 +869,7 @@ static r_rtc_status_t r_rtc_reg_write(r_rtc_t * const p_driver,
     tx_buf[0] = reg_addr;
     memcpy(&tx_buf[1], p_data, length);
 
-    return r_rtc_i2c_write(p_driver, tx_buf, length + 1U, false);
+    return r_rtc_i2c_write(p_driver, tx_buf, length + 1U, false, &budget_100us);
 }
 
 /*******************************************************************************************************************//**

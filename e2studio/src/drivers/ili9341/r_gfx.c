@@ -200,10 +200,32 @@ fsp_err_t R_GFX_DrawFilledRectCoord(uint16_t x0, uint16_t y0, uint16_t x1, uint1
     uint16_t right  = (x0 < x1) ? x1 : x0;
     uint16_t top    = (y0 < y1) ? y0 : y1;
     uint16_t bottom = (y0 < y1) ? y1 : y0;
-    uint16_t width  = (uint16_t) ((right - left) + 1U);
-    uint16_t height = (uint16_t) ((bottom - top) + 1U);
+    uint16_t lcd_w  = R_ILI9341_GetWidth();
+    uint16_t lcd_h  = R_ILI9341_GetHeight();
+    uint32_t width;
+    uint32_t height;
 
-    return R_ILI9341_DrawRectangle(left, top, width, height, color);
+    /* Clip the inclusive corners to the active display first so width/height can never wrap to 0
+     * (e.g. x0 = 0, x1 = 65535 would otherwise truncate (right - left) + 1 to 0). */
+    if ((left >= lcd_w) || (top >= lcd_h))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    if (right >= lcd_w)
+    {
+        right = (uint16_t) (lcd_w - 1U);
+    }
+
+    if (bottom >= lcd_h)
+    {
+        bottom = (uint16_t) (lcd_h - 1U);
+    }
+
+    width  = (uint32_t) (right - left) + 1U;
+    height = (uint32_t) (bottom - top) + 1U;
+
+    return R_ILI9341_DrawRectangle(left, top, (uint16_t) width, (uint16_t) height, color);
 }
 
 /*******************************************************************************************************************//**
@@ -224,11 +246,20 @@ fsp_err_t R_GFX_DrawChar(char character,
     uint8_t   row;
     uint32_t  bg_w;
     uint32_t  bg_h;
+    uint16_t  lcd_w = R_ILI9341_GetWidth();
+    uint16_t  lcd_h = R_ILI9341_GetHeight();
 
     /* [RDISP-CR-020] Reject zero scaling factor. */
     if (0U == size)
     {
         return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    /* Fully off-screen characters are clipped silently (consistent with the per-pixel foreground clip below
+     * and with R_GFX_DrawText, which stops advancing once the left edge leaves the screen). */
+    if ((x >= lcd_w) || (y >= lcd_h))
+    {
+        return FSP_SUCCESS;
     }
 
     /* [RDISP-CR-020] Clamp non-printable or extended bytes (> 0x7F) safely to space (index 0). */
@@ -250,6 +281,17 @@ fsp_err_t R_GFX_DrawChar(char character,
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
+    /* Clip the character cell explicitly to the display so the background and foreground use the same bounds. */
+    if (bg_w > (uint32_t) (lcd_w - x))
+    {
+        bg_w = (uint32_t) (lcd_w - x);
+    }
+
+    if (bg_h > (uint32_t) (lcd_h - y))
+    {
+        bg_h = (uint32_t) (lcd_h - y);
+    }
+
     /* Draw character background cell. */
     err = R_ILI9341_DrawRectangle(x, y, (uint16_t) bg_w, (uint16_t) bg_h, bg_color);
     if (FSP_SUCCESS != err) { return err; }
@@ -266,7 +308,7 @@ fsp_err_t R_GFX_DrawChar(char character,
                 uint32_t px = (uint32_t) x + ((uint32_t) col * (uint32_t) size);
                 uint32_t py = (uint32_t) y + ((uint32_t) row * (uint32_t) size);
 
-                if ((px >= (uint32_t) R_ILI9341_GetWidth()) || (py >= (uint32_t) R_ILI9341_GetHeight()))
+                if ((px >= (uint32_t) lcd_w) || (py >= (uint32_t) lcd_h))
                 {
                     continue;
                 }
@@ -376,11 +418,17 @@ fsp_err_t R_GFX_DrawImage(uint8_t const * const p_image_bytes, uint8_t orientati
     fsp_err_t err;
     uint16_t  w;
     uint16_t  h;
+    uint8_t   prev_rotation;
+    fsp_err_t restore_err;
 
     if (NULL == p_image_bytes)
     {
         return FSP_ERR_INVALID_ARGUMENT;
     }
+
+    /* Save the caller's orientation so drawing a full-screen image does not permanently change the rotation
+     * (and therefore the logical width/height) used by every later GFX call. */
+    prev_rotation = R_ILI9341_GetRotation();
 
     /* [RDISP-CR-022] Translate the R_GFX orientation flags to R_ILI9341 rotations. The flag values are
      * intentionally NOT the R_ILI9341_ROT_* values (HORIZONTAL flag is 0, ROT_VERTICAL_1 is 0), so passing
@@ -406,9 +454,16 @@ fsp_err_t R_GFX_DrawImage(uint8_t const * const p_image_bytes, uint8_t orientati
     h = R_ILI9341_GetHeight();
 
     err = R_ILI9341_SetAddressKeepCs(0U, 0U, (uint16_t) (w - 1U), (uint16_t) (h - 1U));
-    if (FSP_SUCCESS != err) { return err; }
 
-    return R_ILI9341_WriteRawStream(p_image_bytes, (uint32_t) w * (uint32_t) h * 2U);
+    if (FSP_SUCCESS == err)
+    {
+        err = R_ILI9341_WriteRawStream(p_image_bytes, (uint32_t) w * (uint32_t) h * 2U);
+    }
+
+    /* Always restore the previous rotation, even if the image transfer failed. */
+    restore_err = R_ILI9341_SetRotation(prev_rotation);
+
+    return (FSP_SUCCESS != err) ? err : restore_err;
 }
 
 /***********************************************************************************************************************

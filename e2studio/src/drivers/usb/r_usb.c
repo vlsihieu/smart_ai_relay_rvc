@@ -19,6 +19,13 @@
 #define R_USB_CDC_CTRL_LINE_RTS_MASK    (0x0002U)
 #define R_USB_HS_RHST_HIGH_SPEED        (3U)
 
+/* CDC-ACM class requests must carry bmRequestType = class/interface with the documented direction. */
+#define R_USB_CDC_BMREQ_DIR_IN          (0x0080U)
+#define R_USB_CDC_BMREQ_TYPE_CLASS      (0x0020U)
+#define R_USB_CDC_BMREQ_TYPE_MASK       (0x0060U)
+#define R_USB_CDC_BMREQ_RECIP_INTERFACE (0x0001U)
+#define R_USB_CDC_BMREQ_RECIP_MASK      (0x001FU)
+
 #ifndef USB_PCDC_SET_SEND_BREAK
 #define USB_PCDC_SET_SEND_BREAK         (0x2300U)
 #endif
@@ -236,6 +243,7 @@ fsp_err_t R_USB_CDC_Close(void)
 {
     fsp_err_t first_err = FSP_SUCCESS;
     uint32_t  index;
+    bool      all_closed = true;
 
     if (!g_r_usb_initialized)
     {
@@ -249,9 +257,15 @@ fsp_err_t R_USB_CDC_Close(void)
         if (p_ctx->opened)
         {
             fsp_err_t const err = R_USB_Close(p_ctx->p_ctrl);
-            if ((FSP_SUCCESS == first_err) && (FSP_SUCCESS != err))
+            if (FSP_SUCCESS != err)
             {
-                first_err = err;
+                /* Keep this port's state so a later R_USB_CDC_Close() retry can finish the job. */
+                if (FSP_SUCCESS == first_err)
+                {
+                    first_err = err;
+                }
+                all_closed = false;
+                continue;
             }
 
             p_ctx->opened                  = false;
@@ -271,7 +285,10 @@ fsp_err_t R_USB_CDC_Close(void)
         }
     }
 
-    g_r_usb_initialized = false;
+    if (all_closed)
+    {
+        g_r_usb_initialized = false;
+    }
 
     return first_err;
 }
@@ -549,6 +566,11 @@ uint32_t R_USB_CDC_WriteAsync(r_usb_cdc_port_t port, uint8_t const * const p_dat
 /*******************************************************************************************************************//**
  * @brief Transmits all length bytes blocking up to timeout_ms, recovering cleanly via R_USB_Stop() on timeout.
  * @req RUSB-CR-015
+ *
+ * @note timeout_ms is counted from the wait loop's own 50 us delay steps; time spent inside r_usb_drain_events()
+ *       and r_usb_try_start_tx() is not measured because this driver has no tick source, so the effective wall
+ *       time may exceed timeout_ms. On timeout the stalled Bulk IN transfer is aborted and all queued TX bytes
+ *       are discarded to return the port to a known state; timeout_ms == 0U performs one non-blocking attempt.
  **********************************************************************************************************************/
 fsp_err_t R_USB_CDC_WriteBlocking(r_usb_cdc_port_t port,
                                   uint8_t const * const p_data,
@@ -727,7 +749,10 @@ fsp_err_t R_USB_CDC_GetStats(r_usb_cdc_port_t port, r_usb_cdc_stats_t * const p_
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
+    FSP_CRITICAL_SECTION_DEFINE;
+    FSP_CRITICAL_SECTION_ENTER;
     *p_stats = g_r_usb_ports[port].stats;
+    FSP_CRITICAL_SECTION_EXIT;
 
     return FSP_SUCCESS;
 }
@@ -743,7 +768,10 @@ void R_USB_CDC_ResetStats(r_usb_cdc_port_t port)
         return;
     }
 
+    FSP_CRITICAL_SECTION_DEFINE;
+    FSP_CRITICAL_SECTION_ENTER;
     memset(&g_r_usb_ports[port].stats, 0, sizeof(g_r_usb_ports[port].stats));
+    FSP_CRITICAL_SECTION_EXIT;
 }
 
 /***********************************************************************************************************************
@@ -1030,12 +1058,18 @@ static void r_usb_handle_event(usb_event_info_t const * const p_info, usb_status
         {
             if (FSP_SUCCESS != p_info->status)
             {
-                /* Transfer failed: bytes were NOT sent. Keep them queued (tail unchanged) for the next
-                 * Poll to retry, count the error, and do not claim them in tx_bytes. */
+                /* Transfer failed: drop this chunk (advance tail) so the queue makes progress instead of
+                 * retrying the same doomed packet forever on every Poll(), count the error, and never
+                 * claim the bytes in tx_bytes. Remaining queued chunks are started normally. */
                 p_ctx->stats.tx_error_count++;
+                if (p_ctx->tx_busy)
+                {
+                    p_ctx->tx_tail = (uint16_t) ((p_ctx->tx_tail + p_ctx->tx_in_flight) % R_USB_TX_RING_SIZE);
+                }
                 p_ctx->tx_busy      = false;
                 p_ctx->tx_wdg_armed = false;
                 p_ctx->tx_in_flight = 0U;
+                r_usb_try_start_tx(p_ctx);
                 break;
             }
 
@@ -1056,9 +1090,17 @@ static void r_usb_handle_event(usb_event_info_t const * const p_info, usb_status
         case USB_STATUS_REQUEST:
         {
             /* [RUSB-CR-011] Handle CDC-ACM class control requests. */
-            uint16_t const req = (uint16_t) (p_info->setup.request_type & USB_BREQUEST);
+            uint16_t const req            = (uint16_t) (p_info->setup.request_type & USB_BREQUEST);
+            bool const     is_class_iface = (R_USB_CDC_BMREQ_TYPE_CLASS ==
+                                             (p_info->setup.request_type & R_USB_CDC_BMREQ_TYPE_MASK)) &&
+                                            (R_USB_CDC_BMREQ_RECIP_INTERFACE ==
+                                             (p_info->setup.request_type & R_USB_CDC_BMREQ_RECIP_MASK));
+            bool const     is_out = is_class_iface &&
+                                    (0U == (p_info->setup.request_type & R_USB_CDC_BMREQ_DIR_IN));
+            bool const     is_in  = is_class_iface &&
+                                    (0U != (p_info->setup.request_type & R_USB_CDC_BMREQ_DIR_IN));
 
-            if (USB_PCDC_SET_LINE_CODING == req)
+            if ((USB_PCDC_SET_LINE_CODING == req) && is_out)
             {
                 if (R_USB_LINE_CODING_LEN == p_info->setup.request_length)
                 {
@@ -1081,7 +1123,7 @@ static void r_usb_handle_event(usb_event_info_t const * const p_info, usb_status
                     (void) R_USB_PeriControlStatusSet(p_ctx->p_ctrl, USB_SETUP_STATUS_STALL);
                 }
             }
-            else if (USB_PCDC_GET_LINE_CODING == req)
+            else if ((USB_PCDC_GET_LINE_CODING == req) && is_in)
             {
                 if (R_USB_LINE_CODING_LEN == p_info->setup.request_length)
                 {
@@ -1094,7 +1136,7 @@ static void r_usb_handle_event(usb_event_info_t const * const p_info, usb_status
                     (void) R_USB_PeriControlStatusSet(p_ctx->p_ctrl, USB_SETUP_STATUS_STALL);
                 }
             }
-            else if (USB_PCDC_SET_CONTROL_LINE_STATE == req)
+            else if ((USB_PCDC_SET_CONTROL_LINE_STATE == req) && is_out)
             {
                 bool const prev_dtr = p_ctx->dtr_active;
                 bool const prev_rts = p_ctx->rts_active;
@@ -1119,7 +1161,7 @@ static void r_usb_handle_event(usb_event_info_t const * const p_info, usb_status
                     p_ctx->line_state_cb(p_ctx->port_id, p_ctx->dtr_active, p_ctx->rts_active);
                 }
             }
-            else if (USB_PCDC_SET_SEND_BREAK == req)
+            else if ((USB_PCDC_SET_SEND_BREAK == req) && is_out)
             {
                 (void) R_USB_PeriControlStatusSet(p_ctx->p_ctrl, USB_SETUP_STATUS_ACK);
             }

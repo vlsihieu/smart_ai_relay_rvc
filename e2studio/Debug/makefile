@@ -93,6 +93,7 @@ RM := rm -rf
 -include src/SEGGER_RTT/subdir.mk
 -include src/subdir.mk
 -include ra_gen/subdir.mk
+-include ra/fsp/src/r_wdt/subdir.mk
 -include ra/fsp/src/r_usb_pcdc/src/subdir.mk
 -include ra/fsp/src/r_usb_basic/src/hw/subdir.mk
 -include ra/fsp/src/r_usb_basic/src/driver/subdir.mk
@@ -101,6 +102,7 @@ RM := rm -rf
 -include ra/fsp/src/r_sci_uart/subdir.mk
 -include ra/fsp/src/r_ioport/subdir.mk
 -include ra/fsp/src/r_iic_master/subdir.mk
+-include ra/fsp/src/r_flash_hp/subdir.mk
 -include ra/fsp/src/r_dtc/subdir.mk
 -include ra/fsp/src/bsp/mcu/ra6m5/subdir.mk
 -include ra/fsp/src/bsp/mcu/all/subdir.mk

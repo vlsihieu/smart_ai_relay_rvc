@@ -1,0 +1,110 @@
+/*******************************************************************************************************************//**
+ * @file r_app_runtime.h
+ * @brief Public interface for the bare-metal Smart AI Relay application runtime (5 ms cooperative loop).
+ *
+ * @details
+ *  - R_APP_Runtime_Init() brings up display + LVGL first, then the service layer (system, relay, button, RTC).
+ *  - R_APP_Runtime_Loop5ms() polls the services, runs the AI module cadence, feeds LVGL, processes physical buttons
+ *    through the UI adapter, refreshes the UI adapter every 200 ms and executes queued UI commands.
+ *  - UI events post commands with R_APP_Runtime_PostCommand(); the runtime executes them in the main-loop context.
+ *  - The UI adapter reads state through R_APP_Runtime_GetSnapshot().
+ **********************************************************************************************************************/
+
+#ifndef R_APP_RUNTIME_H_
+#define R_APP_RUNTIME_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "r_app_model.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/***********************************************************************************************************************
+ * Macro definitions
+ **********************************************************************************************************************/
+
+#define R_APP_RUNTIME_STEP_MS        (5U)    /**< Nominal loop period / LVGL tick step. */
+#define R_APP_RUNTIME_UI_PERIOD_MS   (200U)  /**< UI snapshot refresh period. */
+#define R_APP_RUNTIME_RTC_PERIOD_MS  (1000U) /**< RTC read period. */
+
+/** Encode the argument of R_APP_CMD_RELAY_MANUAL / R_APP_CMD_RELAY_SAFE_SET: channel [0..7] and wanted state. */
+#define R_APP_CMD_ARG_RELAY(channel, on)  ((((uint32_t) (channel)) << 1U) | ((on) ? 1U : 0U))
+
+/** Encode the argument of R_APP_CMD_RELAY_PULSE / R_APP_CMD_RELAY_PULSE_DUR: channel [0..7] and duration in ms. */
+#define R_APP_CMD_ARG_PULSE(channel, duration_ms)                                          \
+    ((((uint32_t) (channel)) & 0x07UL) | (((uint32_t) (duration_ms)) << 3U))
+
+/** Pack one PLC/AI rule field update for R_APP_CMD_AI_RULE_SET: rule [0..7], field [0..15], value (25 bits). */
+#define R_APP_AI_RULE_PACK(rule, field, value)                                             \
+    ((((uint32_t) (rule)) & 0x07UL) | ((((uint32_t) (field)) & 0x0FUL) << 3U) |            \
+     (((uint32_t) (value)) << 7U))
+
+/** Save targets for R_APP_CMD_SAVE_CONFIG (storage record is still one A/B record). */
+#define R_APP_SAVE_TARGET_ALL       (0U) /**< Save current config and clear both dirty flags. */
+#define R_APP_SAVE_TARGET_PROGRAM   (1U) /**< Save Program edits; clears program dirty flag. */
+#define R_APP_SAVE_TARGET_SETTINGS  (2U) /**< Save Settings/clear settings dirty flag. */
+
+/** Pack one weekly-schedule cell update for R_APP_CMD_SCHEDULE_SET. */
+#define R_APP_SCHED_PACK(relay, slot, field, value)                                    \
+    ((((uint32_t) (relay)) & 0x07UL) | ((((uint32_t) (slot)) & 0x03UL) << 3U) |        \
+     ((((uint32_t) (field)) & 0x07UL) << 5U) | ((((uint32_t) (value)) & 0xFFUL) << 8U))
+
+/***********************************************************************************************************************
+ * Typedef definitions
+ **********************************************************************************************************************/
+
+/** Commands posted by the UI adapter (or future Web App) to the runtime. */
+typedef enum e_r_app_cmd
+{
+    R_APP_CMD_NONE = 0,
+    R_APP_CMD_RELAY_MANUAL,          /**< arg = R_APP_CMD_ARG_RELAY(channel, on). */
+    R_APP_CMD_RELAY_PULSE,           /**< arg = R_APP_CMD_ARG_PULSE(channel, duration_ms): pulse an OFF relay. */
+    R_APP_CMD_RELAY_PULSE_DUR,       /**< arg = R_APP_CMD_ARG_PULSE(channel, duration_ms): change pulse preset. */
+    R_APP_CMD_RELAY_SAFE_SET,        /**< arg = R_APP_CMD_ARG_RELAY(channel, safe_on): set per-relay safe state. */
+    R_APP_CMD_SAFETY_SET,            /**< arg = 0 release / 1 apply: force safe state on every channel. */
+    R_APP_CMD_PROGRAM_START,         /**< arg = program index. */
+    R_APP_CMD_PROGRAM_STOP,          /**< arg = program index. */
+    R_APP_CMD_PROGRAM_TOGGLE_ENABLE, /**< arg = program index. */
+    R_APP_CMD_SCHEDULE_SET,          /**< arg = R_APP_SCHED_PACK(relay, slot, field, value). */
+    R_APP_CMD_AI_TEST,               /**< arg = AI module index: Test Recognition (never drives relays). */
+    R_APP_CMD_AI_VIEW_RULES,         /**< arg = AI module index: open / report the AI rule table. */
+    R_APP_CMD_AI_RECONNECT,          /**< arg = AI module index: re-probe HuskyLens. */
+    R_APP_CMD_AI_TOGGLE_ENABLE,      /**< arg = AI module index: disable / enable the AI module. */
+    R_APP_CMD_AI_RULE_SET,           /**< arg = R_APP_AI_RULE_PACK(rule, field, value): update one AI rule field. */
+    R_APP_CMD_SAVE_CONFIG,           /**< arg = R_APP_SAVE_TARGET_*: save programs/rules/schedules/config to Data Flash. */
+    R_APP_CMD_LOAD_CONFIG,           /**< arg = 0: load highest valid stored config into snapshot. */
+    R_APP_CMD_SYSTEM_CHECK,          /**< arg = 0: run the diagnostics self-check. */
+    R_APP_CMD_ACK_ERROR,             /**< arg = error entry index. */
+    R_APP_CMD_CLEAR_HISTORY,         /**< arg = 0: remove acknowledged error entries. */
+    R_APP_CMD_RTC_SET,               /**< arg = 0: write the date/time previously staged with StageDateTime(). */
+    R_APP_CMD_SYSTEM_RESTART,        /**< arg = 0: relay safe state + MCU software reset. */
+    R_APP_CMD_FACTORY_RESET          /**< arg = 0: relay safe state + MCU software reset (RAM defaults restored at boot). */
+} r_app_cmd_t;
+
+/***********************************************************************************************************************
+ * Public function declarations
+ **********************************************************************************************************************/
+
+bool                     R_APP_Runtime_Init(void);
+void                     R_APP_Runtime_Loop5ms(void);
+bool                     R_APP_Runtime_PostCommand(r_app_cmd_t cmd, uint32_t arg);
+r_app_snapshot_t const * R_APP_Runtime_GetSnapshot(void);
+uint32_t                 R_APP_Runtime_ConsumeButtonActions(void);
+void                     R_APP_Runtime_ShowToast(char const * msg);
+bool                     R_APP_Runtime_StageDateTime(uint16_t year,
+                                                     uint8_t month,
+                                                     uint8_t day,
+                                                     uint8_t hour,
+                                                     uint8_t minute);
+/** Select the program shown on Program Details / Program Actions (clamped to the configured programs). */
+bool                     R_APP_Runtime_SelectProgram(uint8_t index);
+/** Select the AI module shown on AI Details / AI Actions (clamped to the configured modules). */
+bool                     R_APP_Runtime_SelectAi(uint8_t index);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* R_APP_RUNTIME_H_ */

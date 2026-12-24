@@ -15,6 +15,9 @@
 /***********************************************************************************************************************
  * Typedef definitions
  **********************************************************************************************************************/
+/** Raw-byte tap ring depth per port: captures every RX byte seen by line polling for R_USB_SVC_ReadRaw(). */
+#define R_USB_SVC_RAW_TAP_SIZE    (256U)
+
 typedef struct st_r_usb_svc_port_rt
 {
     bool     prev_ready;
@@ -22,6 +25,13 @@ typedef struct st_r_usb_svc_port_rt
     char     line_buf[R_USB_SVC_MAX_LINE_LEN];
     uint16_t line_len;
     bool     line_truncated;
+    /* GENIE/binary raw tap (D1-PROTO-004): bytes are pushed in r_usb_svc_poll_line() before CR/LF
+     * filtering so STX/ETX binary frames survive line assembly; drained by R_USB_SVC_ReadRaw().
+     * When full, the oldest byte is overwritten so the newest frame tail (ETX) is preserved. */
+    uint8_t  raw_buf[R_USB_SVC_RAW_TAP_SIZE];
+    uint8_t  raw_head; /**< Next write index. */
+    uint8_t  raw_tail; /**< Next read index. */
+    uint16_t raw_len;  /**< Bytes currently stored. */
 } r_usb_svc_port_rt_t;
 
 /***********************************************************************************************************************
@@ -31,6 +41,8 @@ static void r_usb_svc_line_coding_cb(r_usb_cdc_port_t port, r_usb_cdc_line_codin
 static void r_usb_svc_line_state_cb(r_usb_cdc_port_t port, bool dtr, bool rts);
 static void r_usb_svc_reset_all(void);
 static bool r_usb_svc_poll_line(r_usb_cdc_port_t port, r_usb_svc_port_event_t * const p_evt);
+static void r_usb_svc_tap_push(r_usb_svc_port_rt_t * const p_rt, uint8_t byte);
+static uint32_t r_usb_svc_tap_pop(r_usb_svc_port_rt_t * const p_rt, uint8_t * const p_buf, uint32_t max_len);
 
 /***********************************************************************************************************************
  * Private global variables
@@ -180,6 +192,9 @@ fsp_err_t R_USB_SVC_Process(uint32_t elapsed_ms,
             p_ev->events |= (uint32_t) R_USB_SVC_EVT_DISCONNECTED;
             p_rt->line_len       = 0U;
             p_rt->line_truncated = false;
+            p_rt->raw_head       = 0U;
+            p_rt->raw_tail       = 0U;
+            p_rt->raw_len        = 0U;
         }
 
         p_rt->prev_ready = now_ready;
@@ -274,8 +289,12 @@ fsp_err_t R_USB_SVC_SendLine(r_usb_cdc_port_t port, char const * const p_line)
 }
 
 /*******************************************************************************************************************//**
- * @brief Reads raw bytes directly from the USB CDC port RX ring buffer (for binary/bridge protocols).
+ * @brief Reads raw bytes captured by the per-port tap ring during R_USB_SVC_Process() line polling.
  * @req RUSB-CR-023, RUSB-CR-025
+ *
+ * @details Callers must run R_USB_SVC_Process() first (the GENIE dispatcher does exactly that): poll_line()
+ *          drains the CDC RX ring into both the CR/LF line assembly and this raw tap, so binary STX/ETX
+ *          frames reach here intact. Reading without polling returns 0 bytes. (D1-PROTO-004)
  **********************************************************************************************************************/
 fsp_err_t R_USB_SVC_ReadRaw(r_usb_cdc_port_t port,
                             uint8_t * const p_buf,
@@ -292,7 +311,7 @@ fsp_err_t R_USB_SVC_ReadRaw(r_usb_cdc_port_t port,
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
-    *p_read = R_USB_CDC_Read(port, p_buf, max_len);
+    *p_read = r_usb_svc_tap_pop(&g_r_usb_svc_ports[port], p_buf, max_len);
 
     return FSP_SUCCESS;
 }
@@ -345,6 +364,9 @@ fsp_err_t R_USB_SVC_Flush(r_usb_cdc_port_t port)
     R_USB_CDC_FlushRx(port);
     g_r_usb_svc_ports[port].line_len       = 0U;
     g_r_usb_svc_ports[port].line_truncated = false;
+    g_r_usb_svc_ports[port].raw_head       = 0U;
+    g_r_usb_svc_ports[port].raw_tail       = 0U;
+    g_r_usb_svc_ports[port].raw_len        = 0U;
 
     return FSP_SUCCESS;
 }
@@ -386,6 +408,8 @@ static bool r_usb_svc_poll_line(r_usb_cdc_port_t port, r_usb_svc_port_event_t * 
 
     while (1U == R_USB_CDC_Read(port, &ch, 1U))
     {
+        r_usb_svc_tap_push(p_rt, ch);
+
         if (('\r' == (char) ch) || ('\n' == (char) ch))
         {
             if (p_rt->line_len > 0U)
@@ -416,6 +440,37 @@ static bool r_usb_svc_poll_line(r_usb_cdc_port_t port, r_usb_svc_port_event_t * 
     }
 
     return false;
+}
+
+static void r_usb_svc_tap_push(r_usb_svc_port_rt_t * const p_rt, uint8_t byte)
+{
+    p_rt->raw_buf[p_rt->raw_head] = byte;
+    p_rt->raw_head                = (uint8_t) (((uint32_t) p_rt->raw_head + 1U) % R_USB_SVC_RAW_TAP_SIZE);
+
+    if (p_rt->raw_len < R_USB_SVC_RAW_TAP_SIZE)
+    {
+        p_rt->raw_len++;
+    }
+    else
+    {
+        /* Ring full: drop the oldest byte so the newest bytes (frame tail) survive. */
+        p_rt->raw_tail = (uint8_t) (((uint32_t) p_rt->raw_tail + 1U) % R_USB_SVC_RAW_TAP_SIZE);
+    }
+}
+
+static uint32_t r_usb_svc_tap_pop(r_usb_svc_port_rt_t * const p_rt, uint8_t * const p_buf, uint32_t max_len)
+{
+    uint32_t count = 0U;
+
+    while ((count < max_len) && (p_rt->raw_len > 0U))
+    {
+        p_buf[count]   = p_rt->raw_buf[p_rt->raw_tail];
+        p_rt->raw_tail = (uint8_t) (((uint32_t) p_rt->raw_tail + 1U) % R_USB_SVC_RAW_TAP_SIZE);
+        p_rt->raw_len--;
+        count++;
+    }
+
+    return count;
 }
 
 /*******************************************************************************************************************//**

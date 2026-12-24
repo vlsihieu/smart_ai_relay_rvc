@@ -54,8 +54,14 @@ static volatile bool     g_r_ili9341_spi_done   = false;
 static volatile bool     g_r_ili9341_spi_error  = false;
 static volatile uint16_t g_r_ili9341_width      = R_ILI9341_SCREEN_WIDTH;
 static volatile uint16_t g_r_ili9341_height     = R_ILI9341_SCREEN_HEIGHT;
+static volatile uint8_t  g_r_ili9341_rotation   = R_ILI9341_ROT_VERTICAL_1;
 static bool              g_r_ili9341_spi_opened = false;
 static uint32_t          g_r_lcd_controller     = R_LCD_CONTROLLER;
+#if (R_ILI9341_ASYNC_ENABLE != 0U)
+static r_ili9341_async_cb_t g_r_ili9341_async_cb  = NULL;
+static void *               g_r_ili9341_async_ctx = NULL;
+static volatile bool        g_r_ili9341_async_busy = false;
+#endif
 
 /*******************************************************************************************************************//**
  * @addtogroup R_ILI9341
@@ -538,10 +544,20 @@ fsp_err_t R_ILI9341_SetRotation(uint8_t rotation)
         return err;
     }
 
-    g_r_ili9341_width  = width;
-    g_r_ili9341_height = height;
+    g_r_ili9341_width    = width;
+    g_r_ili9341_height   = height;
+    g_r_ili9341_rotation = rotation;
 
     return FSP_SUCCESS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Returns the last successfully applied display rotation mode.
+ * @req RDISP-CR-005
+ **********************************************************************************************************************/
+uint8_t R_ILI9341_GetRotation(void)
+{
+    return g_r_ili9341_rotation;
 }
 
 /*******************************************************************************************************************//**
@@ -913,17 +929,26 @@ fsp_err_t R_ILI9341_WriteRawStream(uint8_t const * const p_raw_bytes, uint32_t b
     {
         uint32_t const remaining = total_pixels - offset_pixels;
         uint32_t const chunk = (remaining > pixels_per_chunk) ? pixels_per_chunk : remaining;
-        uint32_t       idx;
 
-        for (idx = 0U; idx < chunk; ++idx)
+        if (2U == bpp)
         {
-            uint32_t const src = (offset_pixels + idx) * 2U;
-            uint16_t const px  = (uint16_t) (((uint16_t) p_raw_bytes[src] << 8U) |
-                                             (uint16_t) p_raw_bytes[src + 1U]);
-            (void) r_ili9341_pack_pixel(px, &tx_buffer[idx * bpp]);
+            /* RGB565 panels (ILI9341/ST7796): source bytes are already in panel wire order (big-endian). */
+            err = R_ILI9341_SpiWriteBlocking(&p_raw_bytes[offset_pixels * 2U], chunk * 2U);
         }
+        else
+        {
+            uint32_t idx;
 
-        err = R_ILI9341_SpiWriteBlocking(tx_buffer, chunk * bpp);
+            for (idx = 0U; idx < chunk; ++idx)
+            {
+                uint32_t const src = (offset_pixels + idx) * 2U;
+                uint16_t const px  = (uint16_t) (((uint16_t) p_raw_bytes[src] << 8U) |
+                                                 (uint16_t) p_raw_bytes[src + 1U]);
+                (void) r_ili9341_pack_pixel(px, &tx_buffer[idx * bpp]);
+            }
+
+            err = R_ILI9341_SpiWriteBlocking(tx_buffer, chunk * bpp);
+        }
 
         if (FSP_SUCCESS != err)
         {
@@ -935,6 +960,78 @@ fsp_err_t R_ILI9341_WriteRawStream(uint8_t const * const p_raw_bytes, uint32_t b
     }
 
     return r_ili9341_cs_deselect();
+}
+
+/* [RDISP-CR-007] Asynchronous raw-stream scaffold: one SPI/DTC transfer, completion reported from spi_master_callback(). */
+fsp_err_t R_ILI9341_WriteRawStreamAsync(uint8_t const * const p_raw_bytes,
+                                        uint32_t byte_count,
+                                        r_ili9341_async_cb_t done_cb,
+                                        void * p_context)
+{
+#if (R_ILI9341_ASYNC_ENABLE != 0U)
+    fsp_err_t err;
+
+    if (!g_r_ili9341_spi_opened)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+    if ((NULL == p_raw_bytes) || (0U == byte_count) || (0U != (byte_count & 1U)) || (NULL == done_cb))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+    if ((2U != r_ili9341_bytes_per_pixel()) || (NULL == g_spi_master_cfg.p_transfer_tx))
+    {
+        /* 3-byte RGB666 conversion or missing DTC: caller must fall back to the blocking raw stream. */
+        (void) r_ili9341_cs_deselect();
+        return FSP_ERR_UNSUPPORTED;
+    }
+    if (g_r_ili9341_async_busy)
+    {
+        (void) r_ili9341_cs_deselect();
+        return FSP_ERR_IN_USE;
+    }
+
+    err = R_IOPORT_PinWrite(&g_ioport_ctrl, R_ILI9341_DC_PIN, BSP_IO_LEVEL_HIGH);
+    if (FSP_SUCCESS != err)
+    {
+        (void) r_ili9341_cs_deselect();
+        return err;
+    }
+
+    g_r_ili9341_spi_done   = false;
+    g_r_ili9341_spi_error  = false;
+    g_r_ili9341_async_cb   = done_cb;
+    g_r_ili9341_async_ctx  = p_context;
+    g_r_ili9341_async_busy = true;
+
+    err = R_SPI_Write(&g_spi_master_ctrl, p_raw_bytes, byte_count, SPI_BIT_WIDTH_8_BITS);
+    if (FSP_SUCCESS != err)
+    {
+        g_r_ili9341_async_busy = false;
+        g_r_ili9341_async_cb   = NULL;
+        g_r_ili9341_async_ctx  = NULL;
+        (void) r_ili9341_cs_deselect();
+        return err;
+    }
+
+    return FSP_SUCCESS;
+#else
+    (void) p_raw_bytes;
+    (void) byte_count;
+    (void) done_cb;
+    (void) p_context;
+    (void) r_ili9341_cs_deselect();
+    return FSP_ERR_UNSUPPORTED;
+#endif
+}
+
+bool R_ILI9341_IsAsyncBusy(void)
+{
+#if (R_ILI9341_ASYNC_ENABLE != 0U)
+    return g_r_ili9341_async_busy;
+#else
+    return false;
+#endif
 }
 
 /*******************************************************************************************************************//**
@@ -1194,6 +1291,28 @@ static uint32_t r_ili9341_pack_pixel(uint16_t color, uint8_t * const p_out)
  **********************************************************************************************************************/
 void spi_master_callback(spi_callback_args_t * p_args)
 {
+#if (R_ILI9341_ASYNC_ENABLE != 0U)
+    if (g_r_ili9341_async_busy)
+    {
+        r_ili9341_async_cb_t const cb  = g_r_ili9341_async_cb;
+        void * const               ctx = g_r_ili9341_async_ctx;
+        bool const                 ok  = (NULL != p_args) && (SPI_EVENT_TRANSFER_COMPLETE == p_args->event);
+
+        g_r_ili9341_async_busy = false;
+        g_r_ili9341_async_cb   = NULL;
+        g_r_ili9341_async_ctx  = NULL;
+        g_r_ili9341_spi_done   = ok;
+        g_r_ili9341_spi_error  = !ok;
+        (void) r_ili9341_cs_deselect();
+
+        if (NULL != cb)
+        {
+            cb(ok ? FSP_SUCCESS : FSP_ERR_ABORTED, ctx);
+        }
+        return;
+    }
+#endif
+
     if (NULL == p_args)
     {
         g_r_ili9341_spi_error = true;

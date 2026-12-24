@@ -40,6 +40,10 @@
 /** [RHUSKY-CR-020] Maximum unexpected frames skipped while awaiting an expected response command. */
 #define R_HUSKY_WAIT_CMD_MAX_ATTEMPTS       (8U)
 
+/** [RHUSKY-CR-017] RX completion polling step and conversion from millisecond timeout budget. */
+#define R_HUSKY_POLL_STEP_US                (100U)
+#define R_HUSKY_POLL_STEPS_PER_MS           (10U)
+
 /***********************************************************************************************************************
  * Typedef definitions
  **********************************************************************************************************************/
@@ -67,19 +71,27 @@ static void             r_husky_write_le_u16(uint8_t * const p_data, uint16_t va
 static r_husky_status_t r_husky_transport_write(r_husky_t * const p_driver,
                                                 uint8_t const * const p_data,
                                                 size_t length);
+static uint32_t         r_husky_timeout_to_budget(uint32_t timeout_ms);
 static r_husky_status_t r_husky_transport_get_byte(r_husky_t * const p_driver,
                                                    uint8_t * const p_byte,
-                                                   uint32_t timeout_ms);
+                                                   uint32_t * const p_budget_100us);
 static r_husky_status_t r_husky_uart_write(r_husky_t * const p_driver,
                                            uint8_t const * const p_data,
                                            size_t length);
 static bool             r_husky_uart_ring_pop(r_husky_t * const p_driver, uint8_t * const p_byte);
+static r_husky_status_t r_husky_receive_frame_budget(r_husky_t * const p_driver,
+                                                     r_husky_frame_t * const p_frame,
+                                                     uint32_t * const p_budget_100us);
 static r_husky_status_t r_husky_receive_frame(r_husky_t * const p_driver,
                                               r_husky_frame_t * const p_frame,
                                               uint32_t timeout_ms);
 static r_husky_status_t r_husky_wait_for_command(r_husky_t * const p_driver,
                                                  uint8_t expected_command,
                                                  r_husky_frame_t * const p_frame);
+static r_husky_status_t r_husky_wait_for_command_budget(r_husky_t * const p_driver,
+                                                        uint8_t expected_command,
+                                                        r_husky_frame_t * const p_frame,
+                                                        uint32_t * const p_budget_100us);
 static r_husky_status_t r_husky_send_command(r_husky_t * const p_driver,
                                              uint8_t command,
                                              uint8_t const * const p_payload,
@@ -88,6 +100,11 @@ static r_husky_status_t r_husky_command_wait_ok(r_husky_t * const p_driver,
                                                 uint8_t command,
                                                 uint8_t const * const p_payload,
                                                 uint8_t payload_length);
+static r_husky_status_t r_husky_command_wait_ok_budget(r_husky_t * const p_driver,
+                                                       uint8_t command,
+                                                       uint8_t const * const p_payload,
+                                                       uint8_t payload_length,
+                                                       uint32_t * const p_budget_100us);
 static r_husky_status_t r_husky_request_results(r_husky_t * const p_driver,
                                                 uint8_t command,
                                                 uint8_t const * const p_payload,
@@ -171,14 +188,13 @@ fsp_err_t R_HUSKY_Init(r_husky_t * const p_driver,
     {
         p_driver->transport_opened_by_driver = true;
     }
-    else if (FSP_ERR_ALREADY_OPEN == err)
-    {
-        p_driver->transport_opened_by_driver = false;
-    }
     else
     {
-        p_driver->last_fsp_error = err;
-        p_driver->p_uart         = NULL;
+        /* Do not take over a UART instance already owned by another driver (ALREADY_OPEN): replacing its
+         * callback would corrupt the other owner's traffic. */
+        p_driver->last_fsp_error             = err;
+        p_driver->transport_opened_by_driver = false;
+        p_driver->p_uart                     = NULL;
         return err;
     }
 
@@ -237,6 +253,9 @@ fsp_err_t R_HUSKY_Close(r_husky_t * const p_driver)
     /* [RHUSKY-CR-005] Close UART transport only if initialized and owned by this driver. */
     if (p_driver->initialized && p_driver->transport_opened_by_driver)
     {
+        /* Block the ISR callback from touching runtime state while the UART is being torn down. */
+        p_driver->initialized = false;
+
         if ((NULL != p_driver->p_uart) &&
             (NULL != p_driver->p_uart->p_api) &&
             (NULL != p_driver->p_uart->p_api->close))
@@ -276,6 +295,9 @@ r_husky_status_t R_HUSKY_Ping(r_husky_t * const p_driver)
 {
     r_husky_status_t status = R_HUSKY_STATUS_TIMEOUT;
     uint32_t         retry;
+    /* One timeout budget is shared across all KNOCK retries so a silent camera cannot block for
+     * R_HUSKY_KNOCK_RETRY_COUNT x timeout_ms; retry spacing is charged against the same budget. */
+    uint32_t         budget_100us;
 
     /* [RHUSKY-CR-006] Validate handle and lifecycle state. */
     if (NULL == p_driver)
@@ -288,13 +310,16 @@ r_husky_status_t R_HUSKY_Ping(r_husky_t * const p_driver)
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    budget_100us = r_husky_timeout_to_budget(p_driver->timeout_ms);
+
     /* [RHUSKY-CR-006] Retry KNOCK up to 5 times with 10 ms spacing between failed attempts. */
-    for (retry = 0U; retry < R_HUSKY_KNOCK_RETRY_COUNT; retry++)
+    for (retry = 0U; (retry < R_HUSKY_KNOCK_RETRY_COUNT) && (budget_100us > 0U); retry++)
     {
-        status = r_husky_command_wait_ok(p_driver,
-                                         R_HUSKY_CMD_REQUEST_KNOCK,
-                                         NULL,
-                                         0U);
+        status = r_husky_command_wait_ok_budget(p_driver,
+                                                R_HUSKY_CMD_REQUEST_KNOCK,
+                                                NULL,
+                                                0U,
+                                                &budget_100us);
 
         if (R_HUSKY_STATUS_OK == status)
         {
@@ -303,8 +328,24 @@ r_husky_status_t R_HUSKY_Ping(r_husky_t * const p_driver)
 
         if ((retry + 1U) < R_HUSKY_KNOCK_RETRY_COUNT)
         {
+            uint32_t const delay_steps = r_husky_timeout_to_budget(R_HUSKY_KNOCK_RETRY_DELAY_MS);
+
+            if (budget_100us > delay_steps)
+            {
+                budget_100us -= delay_steps;
+            }
+            else
+            {
+                budget_100us = 0U;
+            }
+
             R_BSP_SoftwareDelay(R_HUSKY_KNOCK_RETRY_DELAY_MS, BSP_DELAY_UNITS_MILLISECONDS);
         }
+    }
+
+    if (R_HUSKY_STATUS_TIMEOUT == status)
+    {
+        p_driver->last_fsp_error = FSP_ERR_TIMEOUT;
     }
 
     return status;
@@ -558,6 +599,11 @@ r_husky_status_t R_HUSKY_SaveModel(r_husky_t * const p_driver, uint16_t file_num
 {
     uint8_t payload[2];
 
+    if ((NULL == p_driver) || (0U == file_number))
+    {
+        return R_HUSKY_STATUS_INVALID_ARGUMENT;
+    }
+
     r_husky_write_le_u16(payload, file_number);
     return r_husky_command_wait_ok(p_driver,
                                    R_HUSKY_CMD_REQUEST_SAVE_MODEL,
@@ -572,6 +618,11 @@ r_husky_status_t R_HUSKY_SaveModel(r_husky_t * const p_driver, uint16_t file_num
 r_husky_status_t R_HUSKY_LoadModel(r_husky_t * const p_driver, uint16_t file_number)
 {
     uint8_t payload[2];
+
+    if ((NULL == p_driver) || (0U == file_number))
+    {
+        return R_HUSKY_STATUS_INVALID_ARGUMENT;
+    }
 
     r_husky_write_le_u16(payload, file_number);
     return r_husky_command_wait_ok(p_driver,
@@ -798,33 +849,43 @@ static r_husky_status_t r_husky_transport_write(r_husky_t * const p_driver,
     return r_husky_uart_write(p_driver, p_data, length);
 }
 
+static uint32_t r_husky_timeout_to_budget(uint32_t timeout_ms)
+{
+    if (timeout_ms > (UINT32_MAX / R_HUSKY_POLL_STEPS_PER_MS))
+    {
+        return UINT32_MAX;
+    }
+
+    return timeout_ms * R_HUSKY_POLL_STEPS_PER_MS;
+}
+
 /*******************************************************************************************************************//**
- * @brief Pops one byte from the RX ring buffer within timeout_ms (1 ms polling interval).
+ * @brief Pops one byte from the RX ring buffer within the shared 100 us-step timeout budget.
  * @req RHUSKY-CR-017
  **********************************************************************************************************************/
 static r_husky_status_t r_husky_transport_get_byte(r_husky_t * const p_driver,
                                                    uint8_t * const p_byte,
-                                                   uint32_t timeout_ms)
+                                                   uint32_t * const p_budget_100us)
 {
-    uint32_t elapsed_ms = 0U;
-
-    if ((NULL == p_driver) || (NULL == p_byte))
+    if ((NULL == p_driver) || (NULL == p_byte) || (NULL == p_budget_100us))
     {
         return R_HUSKY_STATUS_INVALID_ARGUMENT;
     }
 
-    while (elapsed_ms < timeout_ms)
+    for (;;)
     {
         if (p_driver->uart_rx_overflow)
         {
             p_driver->uart_rx_overflow = false;
             p_driver->uart_error       = false;
+            p_driver->last_fsp_error   = FSP_ERR_OVERFLOW;
             return R_HUSKY_STATUS_OVERFLOW;
         }
 
         if (p_driver->uart_error)
         {
-            p_driver->uart_error = false;
+            p_driver->uart_error     = false;
+            p_driver->last_fsp_error = FSP_ERR_ABORTED;
             return R_HUSKY_STATUS_FSP_ERROR;
         }
 
@@ -833,11 +894,15 @@ static r_husky_status_t r_husky_transport_get_byte(r_husky_t * const p_driver,
             return R_HUSKY_STATUS_OK;
         }
 
-        R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MILLISECONDS);
-        elapsed_ms++;
-    }
+        if ((*p_budget_100us) == 0U)
+        {
+            p_driver->last_fsp_error = FSP_ERR_TIMEOUT;
+            return R_HUSKY_STATUS_TIMEOUT;
+        }
 
-    return R_HUSKY_STATUS_TIMEOUT;
+        R_BSP_SoftwareDelay(R_HUSKY_POLL_STEP_US, BSP_DELAY_UNITS_MICROSECONDS);
+        (*p_budget_100us)--;
+    }
 }
 
 /*******************************************************************************************************************//**
@@ -872,12 +937,14 @@ static r_husky_status_t r_husky_uart_write(r_husky_t * const p_driver,
     {
         /* Abort any partial TX so the next write is not rejected with FSP_ERR_IN_USE. */
         (void) p_driver->p_uart->p_api->communicationAbort(p_driver->p_uart->p_ctrl, UART_DIR_TX);
+        p_driver->last_fsp_error = FSP_ERR_ABORTED;
         return R_HUSKY_STATUS_FSP_ERROR;
     }
 
     if (!p_driver->uart_tx_complete)
     {
         (void) p_driver->p_uart->p_api->communicationAbort(p_driver->p_uart->p_ctrl, UART_DIR_TX);
+        p_driver->last_fsp_error = FSP_ERR_TIMEOUT;
         return R_HUSKY_STATUS_TIMEOUT;
     }
 
@@ -922,6 +989,19 @@ static r_husky_status_t r_husky_receive_frame(r_husky_t * const p_driver,
                                               r_husky_frame_t * const p_frame,
                                               uint32_t timeout_ms)
 {
+    uint32_t budget_100us = r_husky_timeout_to_budget(timeout_ms);
+
+    return r_husky_receive_frame_budget(p_driver, p_frame, &budget_100us);
+}
+
+/*******************************************************************************************************************//**
+ * @brief Receives one complete frame using one shared timeout budget for header sync and all frame bytes.
+ * @req RHUSKY-CR-019
+ **********************************************************************************************************************/
+static r_husky_status_t r_husky_receive_frame_budget(r_husky_t * const p_driver,
+                                                     r_husky_frame_t * const p_frame,
+                                                     uint32_t * const p_budget_100us)
+{
     uint8_t              raw[R_HUSKY_FRAME_MAX_SIZE];
     uint8_t              byte;
     uint8_t              payload_length;
@@ -932,7 +1012,7 @@ static r_husky_status_t r_husky_receive_frame(r_husky_t * const p_driver,
     r_husky_sync_state_t sync_state = R_HUSKY_SYNC_WAIT_HEADER_0;
     r_husky_status_t     status;
 
-    if ((NULL == p_driver) || (NULL == p_frame))
+    if ((NULL == p_driver) || (NULL == p_frame) || (NULL == p_budget_100us))
     {
         return R_HUSKY_STATUS_INVALID_ARGUMENT;
     }
@@ -940,7 +1020,7 @@ static r_husky_status_t r_husky_receive_frame(r_husky_t * const p_driver,
     /* [RHUSKY-CR-019] Synchronize to 0x55 0xAA with overlap preservation (e.g. 55 55 AA). */
     while (!synced)
     {
-        status = r_husky_transport_get_byte(p_driver, &byte, timeout_ms);
+        status = r_husky_transport_get_byte(p_driver, &byte, p_budget_100us);
 
         if (R_HUSKY_STATUS_OK != status)
         {
@@ -988,7 +1068,7 @@ static r_husky_status_t r_husky_receive_frame(r_husky_t * const p_driver,
     /* [RHUSKY-CR-019] Read protocol address, payload length, and command bytes (raw[2..4]). */
     for (index = 2U; index < R_HUSKY_FRAME_DATA_START_INDEX; index++)
     {
-        status = r_husky_transport_get_byte(p_driver, &raw[index], timeout_ms);
+        status = r_husky_transport_get_byte(p_driver, &raw[index], p_budget_100us);
 
         if (R_HUSKY_STATUS_OK != status)
         {
@@ -1015,7 +1095,7 @@ static r_husky_status_t r_husky_receive_frame(r_husky_t * const p_driver,
     /* [RHUSKY-CR-019] Read payload bytes and trailing checksum byte. */
     for (index = R_HUSKY_FRAME_DATA_START_INDEX; index < total_length; index++)
     {
-        status = r_husky_transport_get_byte(p_driver, &raw[index], timeout_ms);
+        status = r_husky_transport_get_byte(p_driver, &raw[index], p_budget_100us);
 
         if (R_HUSKY_STATUS_OK != status)
         {
@@ -1048,12 +1128,32 @@ static r_husky_status_t r_husky_wait_for_command(r_husky_t * const p_driver,
                                                  uint8_t expected_command,
                                                  r_husky_frame_t * const p_frame)
 {
+    /* One shared timeout budget bounds all skipped-frame attempts instead of 8 x timeout_ms. */
+    uint32_t budget_100us = r_husky_timeout_to_budget(p_driver->timeout_ms);
+
+    return r_husky_wait_for_command_budget(p_driver, expected_command, p_frame, &budget_100us);
+}
+
+/*******************************************************************************************************************//**
+ * @brief Polls frames until the expected command arrives, sharing the caller's timeout budget.
+ * @req RHUSKY-CR-020
+ **********************************************************************************************************************/
+static r_husky_status_t r_husky_wait_for_command_budget(r_husky_t * const p_driver,
+                                                        uint8_t expected_command,
+                                                        r_husky_frame_t * const p_frame,
+                                                        uint32_t * const p_budget_100us)
+{
     r_husky_status_t status;
     uint32_t         attempts = 0U;
 
-    while (attempts < R_HUSKY_WAIT_CMD_MAX_ATTEMPTS)
+    if ((NULL == p_driver) || (NULL == p_frame) || (NULL == p_budget_100us))
     {
-        status = r_husky_receive_frame(p_driver, p_frame, p_driver->timeout_ms);
+        return R_HUSKY_STATUS_INVALID_ARGUMENT;
+    }
+
+    while ((attempts < R_HUSKY_WAIT_CMD_MAX_ATTEMPTS) && ((*p_budget_100us) > 0U))
+    {
+        status = r_husky_receive_frame_budget(p_driver, p_frame, p_budget_100us);
 
         if (R_HUSKY_STATUS_OK != status)
         {
@@ -1128,8 +1228,29 @@ static r_husky_status_t r_husky_command_wait_ok(r_husky_t * const p_driver,
                                                 uint8_t const * const p_payload,
                                                 uint8_t payload_length)
 {
+    /* One shared timeout budget bounds all skipped-frame attempts instead of 8 x timeout_ms. */
+    uint32_t budget_100us = r_husky_timeout_to_budget(p_driver->timeout_ms);
+
+    return r_husky_command_wait_ok_budget(p_driver, command, p_payload, payload_length, &budget_100us);
+}
+
+/*******************************************************************************************************************//**
+ * @brief Sends a command and waits for COMMAND_RETURN_OK using the caller's shared timeout budget.
+ * @req RHUSKY-CR-019, RHUSKY-CR-020
+ **********************************************************************************************************************/
+static r_husky_status_t r_husky_command_wait_ok_budget(r_husky_t * const p_driver,
+                                                       uint8_t command,
+                                                       uint8_t const * const p_payload,
+                                                       uint8_t payload_length,
+                                                       uint32_t * const p_budget_100us)
+{
     r_husky_frame_t  frame;
     r_husky_status_t status;
+
+    if ((NULL == p_driver) || (NULL == p_budget_100us))
+    {
+        return R_HUSKY_STATUS_INVALID_ARGUMENT;
+    }
 
     status = r_husky_send_command(p_driver, command, p_payload, payload_length);
 
@@ -1138,7 +1259,7 @@ static r_husky_status_t r_husky_command_wait_ok(r_husky_t * const p_driver,
         return status;
     }
 
-    return r_husky_wait_for_command(p_driver, R_HUSKY_CMD_RETURN_OK, &frame);
+    return r_husky_wait_for_command_budget(p_driver, R_HUSKY_CMD_RETURN_OK, &frame, p_budget_100us);
 }
 
 /*******************************************************************************************************************//**
@@ -1198,7 +1319,15 @@ static r_husky_status_t r_husky_request_results(r_husky_t * const p_driver,
         return R_HUSKY_STATUS_PROTOCOL_ERROR;
     }
 
-    /* [RHUSKY-CR-021] Receive all expected BLOCK/ARROW frames; drain excess beyond R_HUSKY_MAX_RESULTS. */
+    /* [RHUSKY-CR-021] Receive all expected BLOCK/ARROW frames; drain excess beyond R_HUSKY_MAX_RESULTS.
+     * Bound the drain loop to R_HUSKY_MAX_RESULTS so a corrupted/hostile result_count (int16 up to 32767)
+     * cannot block the caller for minutes waiting on per-frame timeouts. */
+    if (expected_results > (int16_t) R_HUSKY_MAX_RESULTS)
+    {
+        overflow = true;
+        expected_results = (int16_t) R_HUSKY_MAX_RESULTS;
+    }
+
     for (index = 0; index < expected_results; index++)
     {
         status = r_husky_receive_frame(p_driver, &frame, p_driver->timeout_ms);
@@ -1320,6 +1449,12 @@ static void r_husky_uart_callback(uart_callback_args_t * p_args)
     }
 
     p_driver = (r_husky_t *) p_args->p_context;
+
+    /* Ignore stray interrupts fired while the driver is closed or being torn down. */
+    if (!p_driver->initialized)
+    {
+        return;
+    }
 
     switch (p_args->event)
     {

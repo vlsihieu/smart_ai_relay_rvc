@@ -185,6 +185,7 @@ fsp_err_t R_BTN_Close(void)
 fsp_err_t R_BTN_Process(uint32_t elapsed_ms)
 {
     fsp_err_t         err;
+    fsp_err_t         first_err = FSP_SUCCESS;
     uint32_t          index;
     bool              pressed;
     r_btn_runtime_t * p_runtime;
@@ -210,7 +211,12 @@ fsp_err_t R_BTN_Process(uint32_t elapsed_ms)
 
         if (FSP_SUCCESS != err)
         {
-            return err;
+            /* Keep polling the remaining buttons; report the first read error after the loop. */
+            if (FSP_SUCCESS == first_err)
+            {
+                first_err = err;
+            }
+            continue;
         }
 
         /* [RBTN-CR-011] Software debounce filter: restart timer on raw edge; accumulate while differing from stable. */
@@ -264,8 +270,9 @@ fsp_err_t R_BTN_Process(uint32_t elapsed_ms)
             p_runtime->debounce_elapsed_ms = 0U;
         }
 
-        /* Evaluate continuous-hold timers while debounced state is pressed. */
-        if (p_runtime->stable_pressed)
+        /* Evaluate continuous-hold timers only while the raw and debounced states both remain pressed.
+         * Freezing them during release debounce prevents spurious LONG_PRESSED/REPEAT after the key is released. */
+        if (p_runtime->stable_pressed && pressed)
         {
             /* [RBTN-CR-014, RBTN-CR-016] Accumulate continuous pressed time with saturation protection. */
             p_runtime->pressed_elapsed_ms = r_btn_saturating_add(p_runtime->pressed_elapsed_ms, elapsed_ms);
@@ -286,8 +293,10 @@ fsp_err_t R_BTN_Process(uint32_t elapsed_ms)
             {
                 if (!p_runtime->repeat_started)
                 {
-                    p_runtime->repeat_started    = true;
-                    p_runtime->repeat_elapsed_ms = 0U;
+                    p_runtime->repeat_started = true;
+                    /* Carry the elapsed overshoot past the start threshold so the next repeat is aligned to it. */
+                    p_runtime->repeat_elapsed_ms =
+                        p_runtime->pressed_elapsed_ms - gp_r_btn_cfg->repeat_start_time_ms;
                     r_btn_event_set(p_runtime, R_BTN_EVENT_REPEAT);
                 }
                 else
@@ -305,7 +314,7 @@ fsp_err_t R_BTN_Process(uint32_t elapsed_ms)
         }
     }
 
-    return FSP_SUCCESS;
+    return first_err;
 }
 
 /*******************************************************************************************************************//**

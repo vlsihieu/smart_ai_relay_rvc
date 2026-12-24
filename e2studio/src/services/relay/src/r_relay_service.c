@@ -289,6 +289,12 @@ fsp_err_t R_RELAY_SVC_PulseChannel(r_relay_id_t channel_id, uint32_t duration_ms
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
+    /* Keep an already running pulse timer intact instead of restarting it on a duplicate request. */
+    if (g_r_relay_svc_rt.pulse_active[(uint32_t) channel_id])
+    {
+        return FSP_ERR_IN_USE;
+    }
+
     err = R_RELAY_Write(channel_id, true);
     if (FSP_SUCCESS != err)
     {

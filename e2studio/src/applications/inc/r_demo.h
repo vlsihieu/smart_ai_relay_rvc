@@ -21,6 +21,7 @@ void R_DEMO_Wifi_Run(void);
 void R_DEMO_Usb_Run(void);
 void R_DEMO_Ui_Run(void);
 void R_DEMO_LcdTest_Run(void);
+void R_DEMO_App_Run(void);
 
 #ifdef __cplusplus
 }

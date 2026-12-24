@@ -124,7 +124,7 @@
 | OPEN-006 | Minor | RTC service: fallback time-load path does not write the SRAM magic → elapsed-time reference lost on every reboot | Wrong time after reboot when RTC power is lost | Write the magic like the standard path, keep `time_valid=false` |
 | OPEN-007 | Minor | RS485 service frames by a fixed 5 ms silence, ignoring baud (≤4800 baud truncates Modbus frames early) | Framing errors at low baud | Compute silence = max(3.5 chars, 1 ms) from the current baud |
 | OPEN-008 | Minor | Husky timeout is per byte: total command time can exceed nominal when the camera is lost | Slow startup/loop blocking | Switch to a total deadline per frame/command |
-| OPEN-009 | Major (HW) | Touch calibration hard-coded for 1 rotation/framing; not yet measured on real hardware | Touch offset when orientation changes | Calibrate 4 corners on the board, update constants in `r_touch.h` (TEST-HW-003) |
+| OPEN-009 | Major (HW) | Touch calibration hard-coded for 1 rotation/framing; runtime 4-corner affine calibration now implemented (Settings > Display / Touch), persisted at Data Flash `0x08001800`; real-board accuracy not yet measured | Touch offset when orientation changes / legacy fallback | Verify calibrated corners/center, save/reset/reboot load on board (TEST-HW-003) |
 | OPEN-010 | Major (HW) | LCD backlight: no BL pin in configuration, unclear whether the module has a built-in BL jumper | Dark screen despite correct code | Check schematic/module jumper (TEST-HW-001) |
 | OPEN-011 | Major (HW) | Panel wired to SPI0 group (P700–P702) or SPI1/PMOD2 (P410–P412, no instance yet) unconfirmed | Dark screen if wired to the wrong group | Cross-check schematic; if wrong, add an SPI1 instance (TEST-HW-001) |
 | OPEN-012 | Minor | 10-deep USB event queue + blocking Husky update can overflow events when the loop is blocked long | Sporadic USB event loss | Keep Poll cadence ≤5 ms; Husky queries must not block long (architecture note `SAD.md` 6.4) |
@@ -150,7 +150,7 @@
 |---|---|---|
 | TEST-HW-001 | Flash the latest hex, observe boot: Main Menu appears within ~1–2 s after reset | Dark blue background, "Smart AI Relay" text, function tiles; also check OPEN-010/011 if the screen is dark |
 | TEST-HW-002 | Inspect logic/RGB: colors correct (no red–green swap), CS held low throughout the frame | Solid red/green fills match panel colors |
-| TEST-HW-003 | Touch the 4 corners + screen center, record coordinate offsets | Used for OPEN-009 calibration if offset |
+| TEST-HW-003 | Flash APP_DEMO_APP, open Settings > Display / Touch: calibrate 4 corners, verify raw/px rows + test dot, reset, reboot and confirm custom calibration loads; tap footer hints (`Select a function >` and others) without physical buttons | Calibration save/load and touch hit zones work on real panel |
 | TEST-HW-004 | Toggle each relay in Relay Control `[Phase 2]` + measure dwell ≥50 ms | Correct channels, no contact chatter |
 | TEST-HW-005 | Press each button S1–S7, including long presses | Correct events, no drift when not pressed (pull-ups CFG-005) |
 | TEST-HW-006 | Husky: KNOCK, algorithm selection, Learn/Save/Load model with real files | Responds correctly instead of timing out (BUG-011) |
@@ -165,3 +165,100 @@
 - **Requesting a fix:** state the ID, e.g. "fix OPEN-006", "do TASK-P1-001", "run TEST-HW-001" — the file to change and required evidence are immediately traceable.
 - **Closing an ID:** move its status to `Fixed`/`Implemented`, add evidence (build command/`nm`/board photo) in the relevant column.
 - **Never renumber** issued IDs; if an ID is cancelled, mark it `Cancelled` with a reason instead of deleting the row.
+
+## 8. Implementation traceability - D-batch IDs (2026-12-22)
+
+> Working trace matrix for implementation batches (D1/D2/D3...). Each ID maps to code and evidence. Hardware tests remain tracked in `HARDWARE_BRINGUP_TEST_PLAN.md`.
+
+### 8.1 ID convention and status
+
+| Prefix | Meaning | Evidence location |
+|---|---|---|
+| `D1-*` | Batch 1: logic/storage layer/UI Save-Load/protocol parser | checklist + code + build |
+| `D1-PLC-002` | Extended PLC rule engine/editor (AND mask, compare, retentive) | `r_app_model.h`, `r_app_engine.c`, `r_ui_adapter.c` |
+| `D1-UI-003` | Dedicated Program/Storage dynamic screen + dirty markers + separate saves | `r_ui_adapter.c`, `r_app_runtime.c` |
+| `D2-*` | Batch 2: Phase 1 closure code + real Data Flash backend + WDT | checklist + hardware test plan |
+| `D2-TEST-*` | Hardware bring-up tests (pending real board) | `HARDWARE_BRINGUP_TEST_PLAN.md` |
+
+Statuses: Implemented (code/build verified), Pending-HW (requires board/test), Planned.
+
+### 8.2 D1 trace matrix
+
+| ID | Design requirement | Code / function | Status | Evidence |
+|---|---|---|---|---|
+| D1-STOR-001 | Storage format/header/A-B/CRC skeleton | `src/applications/inc/r_app_storage.h`, `r_app_storage.c` | Implemented (real Flash since D2) | APP/LCDTEST build; `[D2][STOR]` logs |
+| D1-STOR-002 | Save validation + A/B commit + readback | `R_APP_Storage_Save`, `storage_flash_commit` | Implemented | compile-time static asserts; build |
+| D1-STOR-003 | Load highest valid slot, validate CRC/range | `R_APP_Storage_Load`, `storage_scan_slots` | Implemented | build; HW power-cycle pending |
+| D1-STOR-004 | Factory clear | `R_APP_Storage_FactoryClear` | Implemented | build; HW pending |
+| D1-STOR-005 | Persisted blob fields | `r_app_storage_blob_t` (schema v2) | Implemented | record 2600 B/41 blocks |
+| D1-STOR-006 | CRC32/status fields | `R_APP_Storage_Crc32`, snapshot storage fields | Implemented | build |
+| D1-RT-001 | SAVE/LOAD_CONFIG runtime commands | `r_app_runtime.c` (`runtime_cmd_save_config/load_config`) | Implemented | `[D2][STOR]` logs |
+| D1-UI-001 | Settings Save Config action | `r_ui_adapter.c` (row 5 opens Program/Storage; Save Program row 2) | Superseded by D1-UI-003 | build |
+| D1-UI-002 | Settings Load Config action | `ui_settings_activate` case 6 | Implemented | build |
+| D1-PROTO-001 | GENIE frame parser STX/ETX | `src/applications/src/r_genie_protocol.c` | Implemented | build |
+| D1-PROTO-002 | Checksum/hex nibble | `R_GENIE_Proto_Checksum`, `R_GENIE_Proto_HexNibble` | Implemented | build |
+| D1-PROTO-003 | Feed-byte callback API | `R_GENIE_Proto_FeedByte` | Implemented | build |
+| D1-PROTO-004 | GENIE response/error encoders + command dispatcher over RS485/USB | `r_genie_protocol.c` encoders; `r_app_genie.c/.h`; `r_usb_service.c` raw tap; `R_APP_Usb_ReadRaw`; runtime hooks | Implemented (code) | APP/LCDTEST 0 warnings 2026-12-24; HW host loopback pending |
+| D3-PROTO-004 | GENIE PC-LINK transport bridge + dispatcher mapping | same files as D1-PROTO-004 | Implemented (code) | HW loopback pending |
+| D1-PLC-001 | Baseline rule targets/actions | `r_app_engine.c` (`engine_rule_condition`, `engine_evaluate_ai_rules`) | Implemented | build |
+| D1-PLC-002 | AND mask, compare, retentive timer/counter, 21-field editor | `r_ai_rule_t` fields; `engine_compare_value`, `engine_and_inputs_ok`, `engine_rule_condition`; `ui_ar_step_field`, `ui_refresh_ai_rules` | Implemented | build 374.360/240/234.792; HW rule tests pending |
+| D1-UI-003 | Dedicated Program/Storage screen + dirty markers + separate Save Program/Save Settings | `r_ui_adapter.c` (`ui_st_create`, `ui_refresh_storage`, `ui_st_activate`, `ui_open_storage`); `r_app_model.h` dirty flags; `r_app_runtime.c` dirty/save targets | Implemented | build; HW UI test pending |
+| D1-UI-003 data | Settings list entry + storage status | `ui_refresh_settings_list` row 5; `ui_refresh_storage` rows 0-5 | Implemented | build |
+
+### 8.3 D2 trace matrix
+
+| ID | Design requirement | Code / config | Status | Evidence |
+|---|---|---|---|---|
+| D2-FSP-001 | FSP Flash HP Data Flash stack | `ra/fsp/src/r_flash_hp/r_flash_hp.c`, `ra_cfg/fsp_cfg/r_flash_hp_cfg.h`, `hal_data.c` (`g_flash0_ctrl/cfg`) | Implemented | build; board test pending |
+| D2-STOR-001 | Real Data Flash backend/partition | `src/services/system/src/r_storage_flash.c` (HOCO start with CGC register protection disabled, 64-byte chunks/WDT kicks) | Implemented | build; RTT boot shows `Flash ready`; write/power-cut test pending |
+| D2-STOR-002 | Real A/B commit in `r_app_storage` | `r_app_storage.c` (`storage_flash_commit`, 41 blocks/slot) | Implemented | build; power-cut test pending |
+| D2-STOR-003 | Boot restore + corrupt fallback | `R_APP_Storage_BootLoad`, `storage_scan_slots` | Implemented | build; HW pending |
+| D2-WDT-001 | External WDT service P206/P205 | `src/services/system/src/r_wdt_ext.c/.h`; hooks in `r_app_main.c`, `r_app_runtime.c`, `lvgl_port.c` | Implemented | build; WDT fault test pending |
+| D2-HW-003 | Custom board pin config | `ra_gen/pin_data.c`, `bsp_pin_cfg.h`, `hal_data.c`, `vector_data.*`, `r_iopin.h` | Implemented | build; FSP `configuration.xml` pin tab sync pending |
+| D2-HW-004 | WDT pin enable/disable + service | `r_wdt_ext.c` | Implemented | build |
+| D2-HW-008 | Internal Data Flash storage for 8 KB config | `r_storage_flash.c`, `r_app_storage.c` | Implemented | build; HW pending |
+| D2-DTC-001 | DTC SPI async | SPI0 DTC TX instance `g_transfer_tx` in `ra_gen/hal_data.c/.h` (activation `VECTOR_NUMBER_SPI0_TXI`); `gp_dtc_vector_table` 108 B @ `0x20000000`, `R_DTC_Open` linked | Implemented (code); async flags remain 0 (blocking fallback) | APP/LCDTEST 0 warnings 2026-12-24; HW async-flush validation pending |
+| D2-LCD-001 | ILI9341 2.8" red/SPI20 calibration | hardware | Pending-HW | - |
+| D2-TOUCH-001 | Touch 4-corner affine calibration, persistence, footer hit zones | `r_touch.c/.h` calibration API + record at `0x08001800`; `r_display_service.c/.h` wrappers; `r_ui_adapter.c` Display/Touch sub-view + overlay + `ui_footer_zone/ui_bind_footer_zones`; `r_app_runtime.c` boot load | Implemented | build 0 warnings; HW calibration/footer tap test pending |
+| D2-TEST-001 | Hardware test matrix (D2-TEST-001A..K + D1 feature tests) | `docs/HARDWARE_BRINGUP_TEST_PLAN.md` | Pending-HW | checklist unchecked |
+| D2-HW-001/002/005..010 | Schematic rework items | `docs/HARDWARE_SCHEMATIC_REVIEW.md` | Pending-HW | checklist unchecked |
+
+### 8.4 Documentation trace
+
+| Document | Purpose |
+|---|---|
+| `docs/IMPLEMENTATION_CHECKLIST.md` | master batch checklist D1..D6 + status snapshot + hardware test subitems |
+| `docs/HARDWARE_BRINGUP_TEST_PLAN.md` | detailed board bring-up/test cases to close đợt 2 |
+| `docs/HARDWARE_SCHEMATIC_REVIEW.md` | schematic review findings + firmware closure status |
+| `docs/PROGRAM_STORAGE_DESIGN.md` | storage record/partition/schema v2 + implementation notes |
+| `docs/SMART_AI_RELAY_PRODUCT_PLAN.md` | product plan + implementation progress |
+| `docs/SMART_AI_RELAY_UI_PLAN.md` / `UI_SCENARIO.md` | UI plan/scenario + dynamic screens 16-18 update |
+| `D:/workspace/context/smart_relay_rvc/2026-12-22.md` | daily conversation/working context log |
+
+### 8.5 State machine + logic review (2026-12-22 D1-SM)
+
+| ID | Item | Code / function | Status | Evidence |
+|---|---|---|---|---|
+| D1-SM-001 | Central app lifecycle state machine (BOOT/INIT/RUN/SAFE/ERROR/RESET) | `src/applications/inc/r_app_state_machine.h`, `src/applications/src/r_app_state_machine.c` (`R_APP_SM_Init`, `R_APP_SM_Transition`, transition table) | Implemented | build 375.240/240/234.800; `[D1][SM]` logs |
+| D1-SM-002 | Runtime integration + safety sync + snapshot state fields | `r_app_runtime.c` (`R_APP_Runtime_Init`, `R_APP_Runtime_Loop5ms`, `runtime_do_reset`); `r_app_model.h` (`r_app_sm_state_t`, `app_state/app_prev_state/app_transition_count`) | Implemented | build |
+| D1-SM-003 | Logic review fix: AI Rules list rows were hidden after populate | `r_ui_adapter.c` `ui_refresh_ai_rules` (removed unconditional hide loop) | Fixed | build |
+| D1-SM-004 | Logic review fix: reset rule timer/counter runtime state on Load Config | `r_app_engine.c` `R_APP_Engine_RuleRuntimeReset`; called from `runtime_cmd_load_config` | Fixed | build |
+| D1-SM-005 | Logic review fix: invalid Save Config target normalized to ALL | `r_app_runtime.c` `runtime_cmd_save_config` | Fixed | build |
+
+### 8.6 Gap closure trace (2026-12-22)
+
+| ID | Item | Code / function | Status | Evidence |
+|---|---|---|---|---|
+| D1-STOR-007 | Split Program/Settings records, schema v3 independent A/B | `r_app_storage.h/.c` (`r_app_storage_program_blob_t`, `r_app_storage_settings_blob_t`, `storage_scan_group`, `storage_build_job_record`) | Implemented | Program 2352 B/37 blocks in 2560 B slot; Settings 272 B/5 blocks in 512 B slot; build |
+| D1-SM-006 | Non-blocking save state machine | `R_APP_Storage_StartSave`, `R_APP_Storage_Process`, `r_app_runtime.c` (`runtime_storage_process`, `storage_busy/target/next_target`) | Implemented | build; UI responsiveness test pending HW |
+| D1-SM-007 | Retentive timer/counter persistence | `r_app_engine.c` (`engine_ret_load/save`, `VBTBKR`) | Implemented | build; VBATT/CR2032 test pending HW |
+| D1-UI-004 | Dirty markers across UI | `r_ui_adapter.c` Programs/Program Detail/AI Rules/Relay Schedule/Relay Details/Settings/Storage | Implemented | build; visual test pending HW |
+| D1-TEST-001 | On-target self-test | `r_app_selftest.c/.h`; `R_APP_SM_SelfTest`, `R_APP_Engine_SelfTest`; called from `runtime_system_check` | Implemented | build; run in Diagnostics System Check on HW |
+| D1-STOR-008 | Separate Save Program/Settings semantics | `storage_build_job_record` per group; runtime clears only target dirty flag | Implemented | build; semantic save test pending HW |
+
+### 8.7 Internal FSP WDT (2026-12-22)
+
+| ID | Item | Code | Status | Evidence |
+|---|---|---|---|---|
+| D2-WDT-002 | Internal FSP WDT secondary layer | `ra/fsp/src/r_wdt/r_wdt.c`, `ra/fsp/inc/api/r_wdt_api.h`, `ra/fsp/inc/instances/r_wdt.h`, `ra_cfg/fsp_cfg/r_wdt_cfg.h`, `hal_data.c` (`g_wdt0_ctrl/cfg`) | Implemented | build; reset test pending HW |
+| D2-WDT-003 | Enable + runtime refresh | `r_system_service_cfg.h` (`R_SYS_SVC_ENABLE_WDT=1`); `r_app_runtime.c` refresh every 50 ms | Implemented | build; HW fault test pending |

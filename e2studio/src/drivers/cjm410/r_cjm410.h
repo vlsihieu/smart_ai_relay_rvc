@@ -347,6 +347,12 @@ cjm410_status_t cjm410_mqtt_configure(cjm410_t * p_driver,
                                       char * p_response,
                                       size_t response_capacity);
 cjm410_status_t cjm410_mqtt_disconnect(cjm410_t * p_driver);
+
+/*
+ * Topic and message follow the AT+MQTTPUB=<topic>,<message>,<id>,<qos>,<retained>,<duplicated> CSV format:
+ * both must be printable ASCII (0x20..0x7E) and contain no comma (CSV field delimiter) or CR/LF. Values that
+ * violate this are rejected with CJM410_STATUS_INVALID_ARG instead of being injected into the AT command.
+ */
 cjm410_status_t cjm410_mqtt_publish(cjm410_t * p_driver,
                                     char const * p_topic,
                                     char const * p_message,

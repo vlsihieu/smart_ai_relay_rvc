@@ -58,6 +58,10 @@ extern "C" {
 #error "At least one USB CDC port (R_USB_PORT_FS_ENABLE or R_USB_PORT_HS_ENABLE) must be enabled."
 #endif
 
+#if ((1U == R_USB_PORT_FS_ENABLE) && (1U == R_USB_PORT_HS_ENABLE))
+#error "Only one USB CDC port may be enabled (FSP r_usb_basic supports a single global driver/descriptor registration)."
+#endif
+
 #if (1U == R_USB_PORT_FS_ENABLE)
 #define R_USB_FS_CTRL               g_basic0_ctrl
 #define R_USB_FS_CFG                g_basic0_cfg

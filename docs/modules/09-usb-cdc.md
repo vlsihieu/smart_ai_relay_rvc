@@ -109,3 +109,11 @@ Statistics (`r_usb_cdc_stats_t`): `tx_bytes`, `rx_bytes`, `rx_overflow_count`, `
 - **OPEN-012:** FSP event queue depth is 10 — if the main loop is blocked long (e.g. a Husky query timeout),
   events can be overwritten. Keep Poll cadence ≤5 ms as the integrator does.
 - Bench check: **TEST-HW-008** (enumerate as PID 0x5311, open COM, change baud from the host terminal).
+
+## 10. GENIE raw tap (2026-12-24, D1-PROTO-004)
+
+`R_USB_SVC` now taps every RX byte into a per-port 256-byte raw ring inside `r_usb_svc_poll_line()` (before
+CR/LF filtering, oldest-byte overwrite when full); `R_USB_SVC_ReadRaw()` drains that ring instead of the CDC
+driver ring, so callers must run `R_USB_SVC_Process()` first. The GENIE dispatcher uses this via
+`R_APP_Usb_ReadRaw()` to receive binary STX/ETX frames that line assembly would otherwise swallow. The tap
+is cleared on disconnect and on `R_USB_SVC_Flush()`.

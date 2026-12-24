@@ -161,14 +161,19 @@ fsp_err_t R_IOPIN_Close(void)
  *
  * @param[in] elapsed_ms Milliseconds elapsed since previous R_IOPIN_Process() invocation (must be > 0U).
  *
+ * @note Pulse counting is software-polled: a rising edge that returns low between two Process() calls (or is
+ *       shorter than the debounce interval) cannot be observed. Use the super-loop period as the minimum
+ *       guaranteed detectable pulse width.
+ *
  * @retval FSP_SUCCESS              All 12 channels polled and updated.
  * @retval FSP_ERR_NOT_OPEN         Driver is not initialized.
  * @retval FSP_ERR_INVALID_ARGUMENT elapsed_ms is 0U.
- * @return Any FSP error code propagated from R_IOPORT_PinRead().
+ * @return First FSP error from R_IOPORT_PinRead(); remaining channels are still polled.
  **********************************************************************************************************************/
 fsp_err_t R_IOPIN_Process(uint32_t elapsed_ms)
 {
     fsp_err_t           err;
+    fsp_err_t           first_err = FSP_SUCCESS;
     uint32_t            index;
     bool                active;
     r_iopin_runtime_t * p_rt;
@@ -194,7 +199,12 @@ fsp_err_t R_IOPIN_Process(uint32_t elapsed_ms)
 
         if (FSP_SUCCESS != err)
         {
-            return err;
+            /* Keep polling the remaining input channels; report the first read error after the loop. */
+            if (FSP_SUCCESS == first_err)
+            {
+                first_err = err;
+            }
+            continue;
         }
 
         /* [RIOPIN-CR-011] Software debounce filter with saturating timer arithmetic. */
@@ -232,7 +242,7 @@ fsp_err_t R_IOPIN_Process(uint32_t elapsed_ms)
         }
     }
 
-    return FSP_SUCCESS;
+    return first_err;
 }
 
 /*******************************************************************************************************************//**

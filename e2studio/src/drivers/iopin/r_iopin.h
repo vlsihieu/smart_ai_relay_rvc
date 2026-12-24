@@ -44,14 +44,14 @@ extern "C" {
 #define R_IOPIN_CHANNEL_MASK(id)     ((uint16_t) ((uint32_t) 1UL << (uint32_t) (id)))
 
 /**
- * [RIOPIN-CR-001] Hardware pin mappings for Smart Relay v2 (RA6M5 + PC847 optocouplers).
+ * [RIOPIN-CR-001] Hardware pin mappings for Smart Relay v2 (RA6M5 + PS2805-4 optocouplers).
  * Uses FSP-generated X1_Pin..X12_Pin symbols when present in bsp_pin_cfg.h; otherwise falls back to the exact
- * schematic port-pin constants (P513, P512, P511, P805, P003..P006, P102..P105).
+ * schematic port-pin constants (P511, P512, P513, P805, P003..P006, P102..P105).
  */
 #ifdef X1_Pin
 #define R_IOPIN_X1_PIN               (X1_Pin)
 #else
-#define R_IOPIN_X1_PIN               (BSP_IO_PORT_05_PIN_13)
+#define R_IOPIN_X1_PIN               (BSP_IO_PORT_05_PIN_11)
 #endif
 
 #ifdef X2_Pin
@@ -63,7 +63,7 @@ extern "C" {
 #ifdef X3_Pin
 #define R_IOPIN_X3_PIN               (X3_Pin)
 #else
-#define R_IOPIN_X3_PIN               (BSP_IO_PORT_05_PIN_11)
+#define R_IOPIN_X3_PIN               (BSP_IO_PORT_05_PIN_13)
 #endif
 
 #ifdef X4_Pin

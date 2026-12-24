@@ -41,9 +41,17 @@ extern "C" {
 #define R_TOUCH_MOSI_PIN             (MOSIA_B_Pin)
 #define R_TOUCH_IRQ_PIN              (T_IRQ_Pin)
 
-/** [RDISP-CR-011] XPT2046 axis conversion command bytes. */
+/** [RDISP-CR-011] XPT2046 command bytes. */
 #define R_TOUCH_CMD_RDY              (0x90U)
 #define R_TOUCH_CMD_RDX              (0xD0U)
+
+/**
+ * Bit-bang half-cycle delay in microseconds. With ICLK raised to 160 MHz the direct IOPORT toggles became too fast
+ * for XPT2046 timing; 1 us keeps SCLK around 500 kHz (XPT2046 max ~2.5 MHz) and costs < 1 ms per coordinate read.
+ */
+#ifndef R_TOUCH_CLK_DELAY_US
+#define R_TOUCH_CLK_DELAY_US         (1U)
+#endif
 
 /** [RDISP-CR-011] Touch detection and acquisition status constants. */
 #define R_TOUCH_NOT_PRESSED          (0U)
@@ -58,6 +66,12 @@ extern "C" {
 #define R_TOUCH_Y_MAGNITUDE          (1.16F)
 #define R_TOUCH_X_TRANSLATION        (273U)
 #define R_TOUCH_Y_TRANSLATION        (204U)
+
+/** 4-corner calibration record stored in the reserved last Data Flash block (0x08001800). */
+#define R_TOUCH_CAL_FLASH_OFFSET     (0x1800UL)
+#define R_TOUCH_CAL_MAGIC            (0x4C414354UL) /**< 'TCAL' little-endian bytes. */
+#define R_TOUCH_CAL_VERSION          (2U)
+#define R_TOUCH_CAL_POINT_COUNT      (4U)
 
 /*
  * Output coordinate scale for the fitted panel.
@@ -93,7 +107,22 @@ extern "C" {
 uint16_t R_TOUCH_ReadRaw(void);
 void     R_TOUCH_WriteCmd(uint8_t command);
 uint8_t  R_TOUCH_ReadCoordinates(uint16_t p_coordinates[2]);
+uint8_t  R_TOUCH_ReadRawCoordinates(uint16_t p_raw[2]);
 uint8_t  R_TOUCH_IsPressed(void);
+
+/**
+ * @brief Applies and persists a 4-corner affine touch calibration.
+ *
+ * Corner order is top-left, top-right, bottom-left, bottom-right.  The raw samples are the filtered
+ * values returned by R_TOUCH_ReadRawCoordinates(); they can use any controller framing/orientation
+ * (axis swap and inversion are solved by the affine transform).
+ */
+bool     R_TOUCH_CalibrationApply(uint16_t const p_raw[4][2], uint16_t const p_target[4][2]);
+bool     R_TOUCH_CalibrationSave(void);
+bool     R_TOUCH_CalibrationLoad(void);
+bool     R_TOUCH_CalibrationClear(void);
+void     R_TOUCH_CalibrationReset(void);
+bool     R_TOUCH_CalibrationIsCustom(void);
 
 /*******************************************************************************************************************//**
  * @} (end defgroup R_TOUCH)

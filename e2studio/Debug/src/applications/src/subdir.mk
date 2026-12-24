@@ -9,14 +9,20 @@ C_SRCS += \
 ../src/applications/src/r_app_camera.c \
 ../src/applications/src/r_app_controller.c \
 ../src/applications/src/r_app_display.c \
+../src/applications/src/r_app_engine.c \
+../src/applications/src/r_app_genie.c \
 ../src/applications/src/r_app_iopin.c \
 ../src/applications/src/r_app_main.c \
 ../src/applications/src/r_app_relay.c \
 ../src/applications/src/r_app_rs485.c \
 ../src/applications/src/r_app_rtc.c \
+../src/applications/src/r_app_runtime.c \
+../src/applications/src/r_app_selftest.c \
 ../src/applications/src/r_app_state_machine.c \
+../src/applications/src/r_app_storage.c \
 ../src/applications/src/r_app_usb.c \
 ../src/applications/src/r_app_wifi.c \
+../src/applications/src/r_demo_app.c \
 ../src/applications/src/r_demo_button.c \
 ../src/applications/src/r_demo_camera.c \
 ../src/applications/src/r_demo_display.c \
@@ -27,7 +33,10 @@ C_SRCS += \
 ../src/applications/src/r_demo_rtc.c \
 ../src/applications/src/r_demo_ui.c \
 ../src/applications/src/r_demo_usb.c \
-../src/applications/src/r_demo_wifi.c 
+../src/applications/src/r_demo_wifi.c \
+../src/applications/src/r_genie_protocol.c \
+../src/applications/src/r_ui_adapter.c \
+../src/applications/src/r_ui_icons.c 
 
 C_DEPS += \
 ./src/applications/src/r_app_bridge.d \
@@ -35,14 +44,20 @@ C_DEPS += \
 ./src/applications/src/r_app_camera.d \
 ./src/applications/src/r_app_controller.d \
 ./src/applications/src/r_app_display.d \
+./src/applications/src/r_app_engine.d \
+./src/applications/src/r_app_genie.d \
 ./src/applications/src/r_app_iopin.d \
 ./src/applications/src/r_app_main.d \
 ./src/applications/src/r_app_relay.d \
 ./src/applications/src/r_app_rs485.d \
 ./src/applications/src/r_app_rtc.d \
+./src/applications/src/r_app_runtime.d \
+./src/applications/src/r_app_selftest.d \
 ./src/applications/src/r_app_state_machine.d \
+./src/applications/src/r_app_storage.d \
 ./src/applications/src/r_app_usb.d \
 ./src/applications/src/r_app_wifi.d \
+./src/applications/src/r_demo_app.d \
 ./src/applications/src/r_demo_button.d \
 ./src/applications/src/r_demo_camera.d \
 ./src/applications/src/r_demo_display.d \
@@ -53,7 +68,10 @@ C_DEPS += \
 ./src/applications/src/r_demo_rtc.d \
 ./src/applications/src/r_demo_ui.d \
 ./src/applications/src/r_demo_usb.d \
-./src/applications/src/r_demo_wifi.d 
+./src/applications/src/r_demo_wifi.d \
+./src/applications/src/r_genie_protocol.d \
+./src/applications/src/r_ui_adapter.d \
+./src/applications/src/r_ui_icons.d 
 
 OBJS += \
 ./src/applications/src/r_app_bridge.o \
@@ -61,14 +79,20 @@ OBJS += \
 ./src/applications/src/r_app_camera.o \
 ./src/applications/src/r_app_controller.o \
 ./src/applications/src/r_app_display.o \
+./src/applications/src/r_app_engine.o \
+./src/applications/src/r_app_genie.o \
 ./src/applications/src/r_app_iopin.o \
 ./src/applications/src/r_app_main.o \
 ./src/applications/src/r_app_relay.o \
 ./src/applications/src/r_app_rs485.o \
 ./src/applications/src/r_app_rtc.o \
+./src/applications/src/r_app_runtime.o \
+./src/applications/src/r_app_selftest.o \
 ./src/applications/src/r_app_state_machine.o \
+./src/applications/src/r_app_storage.o \
 ./src/applications/src/r_app_usb.o \
 ./src/applications/src/r_app_wifi.o \
+./src/applications/src/r_demo_app.o \
 ./src/applications/src/r_demo_button.o \
 ./src/applications/src/r_demo_camera.o \
 ./src/applications/src/r_demo_display.o \
@@ -79,7 +103,10 @@ OBJS += \
 ./src/applications/src/r_demo_rtc.o \
 ./src/applications/src/r_demo_ui.o \
 ./src/applications/src/r_demo_usb.o \
-./src/applications/src/r_demo_wifi.o 
+./src/applications/src/r_demo_wifi.o \
+./src/applications/src/r_genie_protocol.o \
+./src/applications/src/r_ui_adapter.o \
+./src/applications/src/r_ui_icons.o 
 
 SREC += \
 spi_ek_ra6m5_ep.srec 

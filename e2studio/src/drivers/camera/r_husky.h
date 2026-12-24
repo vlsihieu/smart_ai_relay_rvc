@@ -40,7 +40,7 @@ extern "C" {
 #define R_HUSKY_PROTOCOL_ADDRESS              (0x11U)
 #define R_HUSKY_MAX_PAYLOAD_SIZE              (128U)
 #define R_HUSKY_MAX_RESULTS                   (32U)
-#define R_HUSKY_UART_RX_RING_SIZE             (256U)
+#define R_HUSKY_UART_RX_RING_SIZE             (512U) /**< Sized for back-to-back max-size frames (frame <= 136 B). */
 #define R_HUSKY_DEFAULT_TIMEOUT_MS            (1000U)
 #define R_HUSKY_KNOCK_RETRY_COUNT             (5U)
 #define R_HUSKY_CUSTOM_NAME_MAX_LENGTH        (20U)
@@ -96,8 +96,8 @@ typedef enum e_r_husky_status
     R_HUSKY_STATUS_PROTOCOL_ERROR,  /**< Malformed address, unexpected command, or invalid payload size. */
     R_HUSKY_STATUS_CHECKSUM_ERROR,  /**< Received frame checksum did not match computed checksum. */
     R_HUSKY_STATUS_OVERFLOW,        /**< RX ring overflow, payload > 128B, or results > R_HUSKY_MAX_RESULTS. */
-    R_HUSKY_STATUS_BUSY,            /**< HuskyLens returned COMMAND_RETURN_BUSY (0x3C). */
-    R_HUSKY_STATUS_NEED_PRO         /**< HuskyLens returned COMMAND_RETURN_NEED_PRO (0x3D). */
+    R_HUSKY_STATUS_BUSY,            /**< HuskyLens returned COMMAND_RETURN_BUSY (0x3D). */
+    R_HUSKY_STATUS_NEED_PRO         /**< HuskyLens returned COMMAND_RETURN_NEED_PRO (0x3E). */
 } r_husky_status_t;
 
 /**
