@@ -20,8 +20,9 @@
 
 typedef struct st_r_usb_svc_port_rt
 {
-    bool     prev_ready;
-    uint32_t pending_events;
+    bool                   prev_ready;
+    r_usb_svc_port_mode_t  mode; /**< CLI_LINE = SVC owns RX (line assembly); EXTERNAL_RAW = bridge owns RX ring. */
+    uint32_t               pending_events;
     char     line_buf[R_USB_SVC_MAX_LINE_LEN];
     uint16_t line_len;
     bool     line_truncated;
@@ -146,6 +147,64 @@ bool R_USB_SVC_IsPortReady(r_usb_cdc_port_t port)
 }
 
 /*******************************************************************************************************************//**
+ * @brief Sets the per-port ownership mode (CLI line assembly vs external raw owner, e.g. R_BRIDGE_SVC).
+ * @req RBRIDGE-CR-005, OPEN-002
+ *
+ * @details In EXTERNAL_RAW mode R_USB_SVC_Process() leaves the port RX ring completely untouched (no line
+ *          assembly, no raw tap) so the claiming service reads R_USB_CDC_Read() itself. Switching mode drops
+ *          any partial line/tap state so the new owner starts from a clean stream. The mode survives
+ *          disconnect/reconnect and is reset to CLI_LINE only by R_USB_SVC_Close()/Init.
+ **********************************************************************************************************************/
+fsp_err_t R_USB_SVC_SetPortMode(r_usb_cdc_port_t port, r_usb_svc_port_mode_t mode)
+{
+    r_usb_svc_port_rt_t * p_rt;
+
+    if (!g_r_usb_svc_opened)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    if ((port >= R_USB_CDC_PORT_COUNT) || (mode > R_USB_SVC_PORT_MODE_EXTERNAL_RAW))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    p_rt = &g_r_usb_svc_ports[port];
+    if (mode != p_rt->mode)
+    {
+        p_rt->mode             = mode;
+        p_rt->line_len         = 0U;
+        p_rt->line_truncated   = false;
+        p_rt->raw_head         = 0U;
+        p_rt->raw_tail         = 0U;
+        p_rt->raw_len          = 0U;
+    }
+
+    return FSP_SUCCESS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Gets the current per-port ownership mode.
+ * @req RBRIDGE-CR-005, OPEN-002
+ **********************************************************************************************************************/
+fsp_err_t R_USB_SVC_GetPortMode(r_usb_cdc_port_t port, r_usb_svc_port_mode_t * const p_mode)
+{
+    if (!g_r_usb_svc_opened)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    if ((port >= R_USB_CDC_PORT_COUNT) || (NULL == p_mode))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    *p_mode = g_r_usb_svc_ports[port].mode;
+
+    return FSP_SUCCESS;
+}
+
+/*******************************************************************************************************************//**
  * @brief Pumps R_USB_CDC_Poll(), detects per-port connection/line-coding edges, and assembles CR/LF lines.
  * @req RUSB-CR-022, RUSB-CR-025
  **********************************************************************************************************************/
@@ -200,7 +259,8 @@ fsp_err_t R_USB_SVC_Process(uint32_t elapsed_ms,
         p_rt->prev_ready = now_ready;
         (void) R_USB_CDC_GetLineCoding(port, &p_ev->line_coding);
 
-        if (now_ready)
+        /* EXTERNAL_RAW ports belong to the claiming service (bridge): leave their RX ring untouched. */
+        if (now_ready && (R_USB_SVC_PORT_MODE_CLI_LINE == p_rt->mode))
         {
             (void) r_usb_svc_poll_line(port, p_ev);
         }

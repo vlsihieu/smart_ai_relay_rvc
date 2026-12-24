@@ -37,7 +37,7 @@ Trạng thái: ✅ = code hoàn thiện, build sạch · ⏳ = còn chờ phần
 - ✅ RTC DS1307 (IIC0) · Display ILI9341 + Touch XPT2046 (SPI0 20 MHz)
 - ✅ RS485 (Modbus RTU + raw) · USB CDC dual-port (+ raw tap cho GENIE) · HuskyLens AI camera
 - ✅ CJM410 WiFi driver/service + app controller (`r_app_wifi`) — ⚠️ **chưa nối vào runtime** (snapshot WiFi luôn NOT_CONFIGURED) → thuộc Đợt 3 bên dưới
-- ⏳ USB bridge service: thiếu định nghĩa `R_USB_SVC_SetPortMode` (OPEN-002) — hiện bị GC khỏi binary, không ảnh hưởng bản APP
+- ✅ USB bridge service (OPEN-002 fixed 2026-12-24): đã implement `R_USB_SVC_SetPortMode/GetPortMode` (mode `EXTERNAL_RAW` khiến SVC không đụng RX ring, bridge đọc trực tiếp) + break-stub trả SUCCESS — bridge link/init được; chưa nối vào runtime (APP dùng đường GENIE USB) → nối bridge vào runtime thuộc Đợt 3
 
 ---
 
