@@ -1,89 +1,47 @@
-/**********************************************************************************************************************
-* File Name    : readme.txt
-* Description  : Contains general information about Example Project and detailed instructions
-**********************************************************************************************************************/
+Smart AI Relay v2 - RA6M5 firmware
+==================================
 
-1. Project Overview:
-     The example project demonstrates the typical use of the SPI HAL module APIs using SPI and DTC modules. The project configure 
-     SPI channels (Channel 0 and Channel 1) in Master and Slave mode. Once the modules are initialized and the SPI 
-     channels are configured, Master and Slave can transmit and receive data based on commands from user sent through JLinkRTTViewer.
-     SPI data transmit and receive is done via DTC module.
+Smart AI Relay is an industrial smart-relay / PLC controller built on the Renesas
+RA6M5 (R7FA6M5BH). It provides 8 relay outputs, 12 opto-isolated digital inputs,
+an AI camera input (HuskyLens), a weekly-schedule + program/rule engine, DS1307
+real-time clock, RS485 and USB CDC communication (including a GENIE PC-LINK
+compatible protocol), CJM410 Wi-Fi, and a 320x240 LVGL touch/display UI driven by
+EEZ Studio screens plus hardware-key cursor navigation.
 
-2. Hardware settings for the project:
+Repository layout
+-----------------
+  e2studio/   Renesas e2studio (FSP 6.5.0) project: drivers, services, applications, UI
+  docs/       Design, checklist, traceability and module documentation (start here:
+              docs/FIRMWARE_UI_CHECKLIST.md for the done/pending status)
+  readme.txt  This file
 
-    Hardware connections:
-        
-    Pin Connection for EK-RA2A1
-    MISO  ----> P109 - P104
-    MOSI  ----> P400 - P105
-    RSPCK ----> P110 - P103
-    
-    Pin Connection for EK-RA4M1
-    MISO  ----> P410 - P202
-    MOSI  ----> P411 - P203
-    RSPCK ----> P412 - P204
-	
-    Pin Connection for EK-RA4W1
-    MISO  ----> P100 - P110
-    MOSI  ----> P101 - P109
-    RSPCK ----> P102 - P111
+Build
+-----
+Requirements: e2studio with FSP 6.5.0, or the command line with
+arm-none-eabi-gcc (GCC 10.2) and GNU make on PATH.
 
-    Pin Connection for EK-RA6M1
-    MISO  ----> P100 - P110
-    MOSI  ----> P101 - P109
-    RSPCK ----> P102 - P111
+  cd e2studio\Debug
+  make -j8 all
 
-    Pin Connection for EK-RA6M2
-    MISO  ----> P410 - P202
-    MOSI  ----> P411 - P203
-    RSPCK ----> P412 - P204
+Two build configurations are gated in CI-style checks (both must pass with
+0 warnings):
+  * APP_DEMO_APP     - full Smart AI Relay application (LVGL UI + runtime + services)
+  * APP_DEMO_LCDTEST - ILI9341 pin-mapping diagnostic (default selector)
 
-    Pin Connection for EK-RA6M3
-    MISO  ----> P410 - P202
-    MOSI  ----> P411 - P203
-    RSPCK ----> P412 - P204
+Select the demo in e2studio\src\applications\inc\r_app_config.h:
 
-    Pin Connection for EK-RA6M3G
-    MISO  ----> P410 - P202
-    MOSI  ----> P411 - P203
-    RSPCK ----> P412 - P204
+  #define APP_DEMO_SELECT      APP_DEMO_LCDTEST   /* or APP_DEMO_APP and the per-driver demos */
 
-    Pin Connection for EK-RA6M4
-    MISO  ----> P202 - P410 
-    MOSI  ----> P203 - P411
-    RSPCK ----> P204 - P412
-	
-    Pin Connection for EK-RA6T1
-    MISO  ----> P100 - P110 
-    MOSI  ----> P101 - P109
-    RSPCK ----> P102 - P111
+UI input mode (product app): APP_INPUT_MODE_SELECT in the same header selects
+APP_INPUT_MODE_BOTH (default) / APP_INPUT_MODE_BUTTONS / APP_INPUT_MODE_TOUCH.
 
-    Pin Connection for EK-RA2L1 / EK-RA6M5
-    MISO  ----> P410 - P202
-    MOSI  ----> P411 - P203
-    RSPCK ----> P412 - P204
+Status
+------
+Batch 1 + 2 firmware/UI code is complete (runtime, engine, storage v3 in internal
+Data Flash, GENIE PC-LINK dispatcher over RS485/USB, SPI0 DTC TX, dual watchdog,
+15 EEZ screens + 3 dynamic screens, Siemens-style light theme). Hardware
+verification (board rework + test matrix) and Batches 3-6 (Wi-Fi/Web, OTA, Web
+IDE, hybrid C/ASM, production) are pending - see docs/FIRMWARE_UI_CHECKLIST.md
+and docs/IMPLEMENTATION_CHECKLIST.md.
 
-    Pin Connection for FPB-RA6E1
-    MISO  ----> P410 - P110
-    MOSI  ----> P411 - P109
-    RSPCK ----> P412 - P111
-
-    Pin Connection for MCK-RA6T2
-    MISO  ----> PE13 - PB14
-    MOSI  ----> PE14 - PB15
-    RSPCK ----> PE12 - PB13
-
-NOTE: 
-    User is expected to enter data of size not exceeding 64 bytes.
-    As SPI bit width is set to 32 bits, each 4 bytes of user data input will be transferred in single SPI transmission.
-    The bytes sent for slave should be lesser than the bytes sent for master when using WriteRead operation.
-    Operation is not guaranteed for any user input value other than integer,char(i.e. float, special char) through RTT.
-﻿
-1) Segger RTT block address may be needed to download and observe EP operation using a hex file with RTT-Viewer.
-   RTT Block address for hex file committed in repository are as follows:
-   a. e2studio: 0x20000d38
-   b. Keil:	0x200008a0
-   c. IAR: 0x20000b1c
- 
-2) If an EP is modified, compiled, and downloaded please find the block address (for the variable in RAM called _SEGGER_RTT) 
-   in .map file generated in the build configuration folder (Debug/Release).
+Branch: feature/smart_relay_develop_ui

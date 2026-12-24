@@ -1,7 +1,7 @@
-# Hardware Bring-up & Test Plan - Đợt 2 (Phase 1 closure + real storage)
+# Hardware Bring-up & Test Plan - Batch 2 (Phase 1 closure + real storage)
 
 - Date: 2026-12-22
-- Scope: test board Smart Relay v2 (RA6M5 + 2.8" ILI9341 + XPT2046 + PS2805-4 I/O + APAN3112 relays + DS1307 + ISO1500 + CJM410 + HuskyLens) to close đợt 2.
+- Scope: test board Smart Relay v2 (RA6M5 + 2.8" ILI9341 + XPT2046 + PS2805-4 I/O + APAN3112 relays + DS1307 + ISO1500 + CJM410 + HuskyLens) to close batch 2.
 - Build baseline: `APP_DEMO_LCDTEST` selector; APP build text 370.064 / data 240 / bss 234.480; LCDTEST 14.588 / 0 / 7.296 (0 warnings).
 - Trace IDs: `D2-TEST-001..012`.
 
@@ -45,7 +45,7 @@
 - [ ] CJM410 UART: AT command response; verify JP3/JP4 mode straps (GPIO4 high = UART).
 - [ ] HuskyLens/AI UART on P613/P614: probe/response; recognition test.
 
-## 5. Real Data Flash storage - D2-TEST-008..011 (core đợt 2)
+## 5. Real Data Flash storage - D2-TEST-008..011 (core batch 2)
 
 1. [ ] In APP Settings, edit config (relay safe mask/pulse, rule, schedule) -> **Save Config**.
 2. [ ] RTT contains `[D2][STOR] save ok: slot=A seq=1 ...`.
@@ -58,7 +58,7 @@
 9. [ ] Save while relays pulsing/AI scanning -> relay scan unaffected, WDT does not reset, save completes.
 10. [ ] Record save duration, slot, seq, CRC; verify Program record 2352 B/37 blocks + Settings record 272 B/5 blocks (schema v3) at `0x08000000`/`0x08001000`.
 
-## 6. Acceptance criteria to close đợt 2
+## 6. Acceptance criteria to close batch 2
 
 - [ ] Board boots reliably after U12/reset and RTC supply fixes.
 - [ ] LCD + touch calibrated and stable; no unintended resets.
@@ -68,7 +68,7 @@
 - [ ] Save does not break relay/AI/UI timing and no WDT timeout during flash ops.
 - [ ] Test results (RTT logs, rail measurements, raw touch corners) attached and checklist marked.
 
-## 7. Not in đợt 2 / still open
+## 7. Not in batch 2 / still open
 
 - DTC SPI async (`p_transfer_tx` still NULL; async flush disabled) - Phase 1 follow-up.
 - Internal FSP `r_wdt` stack not enabled; external hardware WDT is primary.

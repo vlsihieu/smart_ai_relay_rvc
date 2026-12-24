@@ -269,14 +269,14 @@ Updated implementation order with program storage/legacy reference:
 
 ## Implementation progress - 2026-12-22 (D1/D2 code)
 
-- **Đợt 1 + Đợt 2 firmware/code: DONE** (build gate 0 warnings; selector restored `APP_DEMO_LCDTEST`).
+- **Batch 1 + Batch 2 firmware/code: DONE** (build gate 0 warnings; selector restored `APP_DEMO_LCDTEST`).
 - Storage: real RA6M5 internal Data Flash A/B (`0x08000000`/`0x08001000`, 4 KB/slot), FSP 6.5.0 `r_flash_hp`, record schema v2 2600 bytes / 41 blocks, boot restore, readback CRC verify, factory clear, mock removed.
 - Hardware services: external WDT `r_wdt_ext` on P206/P205 (50 ms runtime service + flash-safe kicks + pre-reset disable); generated pin config for custom board (X1-X12, WDT, RTC IIC0 P400/P401); RTC transport IIC1 -> IIC0; X1/X3 swap fixed.
 - PLC rule engine `D1-PLC-002`: AND mask X1-X12, compare `> < = >= <=`, retentive timer/counter, 21-field scrolling TFT editor; schema v2 persists new fields.
 - UI `D1-UI-003`: dedicated dynamic Program/Storage screen (18th screen) with `dirty_program`/`dirty_settings` markers, separate Save Program / Save Settings, Load Config, slot/seq/CRC status; Settings row 5 opens it.
 - Final build evidence: `APP_DEMO_APP` 374.360 text / 240 data / 234.792 bss; `APP_DEMO_LCDTEST` 14.588 / 0 / 7.296.
 - Remaining blockers: hardware schematic rework (BD37B34 -> BD37B28/29, DS1307 supply, 24 V/protection), real-board test matrix (`docs/HARDWARE_BRINGUP_TEST_PLAN.md`), DTC SPI async, internal FSP WDT optional, external QSPI for large ladder/Web/OTA assets.
-- Next: close đợt 2 on hardware -> đợt 3A/3B (CJM410 + HTTP/WS/JSON API + GENIE bridge + Web UI).
+- Next: close batch 2 on hardware -> batch 3A/3B (CJM410 + HTTP/WS/JSON API + GENIE bridge + Web UI).
 
 ### State machine + logic review - 2026-12-22
 
@@ -292,4 +292,4 @@ Updated implementation order with program storage/legacy reference:
 - Dirty markers `*`/UNSAVED across Programs, Program Detail, AI Rules list/editor, Relay Schedule, Relay Details, Settings, Program/Storage.
 - On-target self-test (`r_app_selftest.c`) integrated into Diagnostics System Check: CRC32, GENIE parser, storage validation, state machine, compare/AND helpers.
 - Build frozen: APP 380.176/240→248/243.860 (data 248); LCDTEST 14.588/0/7.296; selector `APP_DEMO_LCDTEST`.
-- Deferred scope: GENIE PC-LINK dispatcher/transport, full ladder/program engine, Web/API/OTA (đợt 3/4); hardware rework/test board still pending.
+- Deferred scope: GENIE PC-LINK dispatcher/transport, full ladder/program engine, Web/API/OTA (batch 3/4); hardware rework/test board still pending.

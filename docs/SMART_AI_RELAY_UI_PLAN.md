@@ -1,100 +1,100 @@
-# Kịch bản hoàn thiện UI Smart AI Relay (theo NOTE PDF)
+# Smart AI Relay UI Completion Scenario (per the NOTE PDF)
 
-| Mục | Giá trị |
+| Item | Value |
 |---|---|
-| Tài liệu tham chiếu | `NOTE (1) (1).pdf` (23 trang) - UI + hành vi Smart AI Relay + Web Studio |
-| Ngày lập | 20/12/2026 |
-| Trạng thái code | As-built: driver đã review/fix, LVGL + EEZ UI tĩnh đã build; **P0–P5 (UI nghiệp vụ) đã code**: runtime 5 ms + engine relay/program/schedule/AI/RTC + adapter đầy đủ 15 màn EEZ + màn động Relay Details (LVGL, không sửa `screens.c`) + pulse + safe state (chạm + 7 phím cứng, toast, cài đặt, chẩn đoán, QR PIN). Xem `docs/SMART_AI_RELAY_UI_SCENARIO.md` |
-| Liên quan | `docs/modules/10-ui-lvgl-eez.md`, `docs/SAD.md`, `docs/PLC_DESIGN.md` (kế hoạch cũ, mô hình PLC step khác PDF), `docs/modules/04-display-ili9341.md` |
+| Reference document | `NOTE (1) (1).pdf` (23 pages) - UI + Smart AI Relay behavior + Web Studio |
+| Written | 20/12/2026 |
+| Code status | As-built: drivers reviewed/fixed, LVGL + static EEZ UI builds; **P0–P5 (business UI) coded**: 5 ms runtime + relay/program/schedule/AI/RTC engine + adapter covering all 15 EEZ screens + dynamic Relay Details screen (LVGL, `screens.c` untouched) + pulse + safe state (touch + 7 hardware keys, toast, settings, diagnostics, QR PIN). See `docs/SMART_AI_RELAY_UI_SCENARIO.md` |
+| Related | `docs/modules/10-ui-lvgl-eez.md`, `docs/SAD.md`, `docs/PLC_DESIGN.md` (older plan, different step-PLC model from the PDF), `docs/modules/04-display-ili9341.md` |
 
-> Mục tiêu: từ 15 màn EEZ tĩnh hiện tại → UI hoạt động thật theo NOTE: Home / Program / AI / Relay Control / Status / Settings, nối đầy đủ driver qua service layer, rồi mở đường cho Web Studio (WHEN-IF-THEN), lưu Flash, upload/rollback, OTA.
-
----
-
-## 0. Kết luận audit hiện trạng
-
-### 0.1 Đã tích hợp driver vào UI chưa?
-
-| Hạng mục | Hiện trạng | Bằng chứng |
-|---|---|---|
-| LCD + touch → LVGL | **Đã tích hợp** (qua `R_DISPLAY_SVC`) | `src/ui/core/src/lvgl_port.c` gọi `R_DISPLAY_SVC_BlitRgb565`, `R_DISPLAY_SVC_TouchProcess`; `src/applications/src/r_demo_ui.c` gọi `R_DISPLAY_SVC_Init()` → `lvgl_port_init()` → `lvgl_port_handler(5)` |
-| Driver khác → UI | **Chưa** | Trong `src/ui/**` (trừ LVGL third-party) không có lời gọi `R_RELAY_SVC_*`, `R_RTC_SVC_*`, `R_HUSKY_SVC_*`, `R_CJM410_SVC_*`, `R_IOPIN_SVC_*`, `R_BTN_SVC_*`, `R_SYS_SVC_*`, `R_APP_*` nào |
-| Sự kiện chạm | **Chưa** | `screens.c` có **0** `lv_obj_add_event_cb`, **0** `LV_OBJ_FLAG_CLICKABLE`; chỉ có 8 `lv_switch` (relay control) không ai đọc |
-| Dữ liệu động | **Chưa** | Toàn bộ label dùng `lv_label_set_text_static(obj, "...mẫu...")`; `ui_tick()` và mọi `tick_screen_*()` đều rỗng |
-| Nút cảm ứng/bàn phím | Chưa nối | `r_demo_ui.c` chỉ tự chuyển màn mỗi 4 s (`R_DEMO_UI_SCREEN_MS = 4000`), không đọc `R_BTN_SVC_*` |
-| App layer | Scaffold chưa dùng | `r_app_controller.c`, `r_app_state_machine.c` = **0 byte**; `r_app_display/relay/camera/wifi/rtc/iopin/...` là wrapper mẫu, UI không include; `hal_entry.c` chỉ gọi `R_APP_Main()` chọn 1 demo |
-| Demo đang chọn | `APP_DEMO_SELECT = APP_DEMO_LCDTEST` | `src/applications/inc/r_app_config.h`; ELF hiện tại 14.684 text / 0 data / 7.280 bss (chưa gồm UI/LVGL do gc-sections) |
-| Build UI | Có | `Debug/src/ui/core/src/subdir.mk` build `images.c, lvgl_port.c, screens.c, styles.c, ui.c`; LVGL 8.3.11 ở `src/third_party/lvgl/`; chú ý `src/ui/screens/**` (`r_ui_*.c`) là code cũ đã comment hết, không dùng |
-
-**Tóm tắt:** EEZ UI đã hiển thị được (khi chọn `APP_DEMO_UI=10`) nhưng là **vỏ tĩnh**. Chỉ có driver màn hình/cảm ứng được nối vào LVGL; toàn bộ logic nghiệp vụ (relay, RTC, Wi-Fi, AI camera, IO, nút, system) chưa được UI gọi hay hiển thị.
-
-### 0.2 Logic có theo file NOTE không?
-
-**Nội dung màn hình: bám theo mẫu trong NOTE (khoảng 70%), nhưng logic: chưa có gì.**
-
-Đã khớp với NOTE (dạng text mẫu):
-- 15 màn: MAIN_MENU (6 tile), HOME (`SYSTEM OVERVIEW`, 5 dòng), PROGRAMS (Office Mode / Home Security / Night Mode / Machine Access), PROGRAM_DETAIL, PROGRAM_ACTIONS, AI_MODULES (Entrance Camera - HuskyLens), AI_DETAIL, AI_ACTIONS, RELAY_CONTROL (8 relay: Door Lock, Alarm Siren, Reject Pusher, Work Light, Fan 1, Conveyor, Valve A, Spare), RELAY_SCHEDULE, STATUS_SYSTEM, STATUS_NETWORK (`CONNECTIONS`), STATUS_DIAG, SETTINGS (10 mục), QR_SCREEN (`PIN 4829`, `04:59`, `192.168.1.50`).
-
-Chưa khớp / còn thiếu so với NOTE:
-
-| Nhóm | NOTE yêu cầu | Code hiện tại |
-|---|---|---|
-| Relay Control trang 3/3 | `RELAY DETAILS`: State, Mode, Controlled, Next action, Safe state, Pulse, Last action, Safe mode | **Đã có** dạng màn động thứ 16 dựng trực tiếp bằng LVGL trong `r_ui_adapter.c` (không sửa `screens.c`); pulse + safe state từng relay + safe mode toàn cục hoạt động qua engine/runtime |
-| Trạng thái chương trình | RUNNING/READY/STOPPED/DISABLED/ERROR + màu; rỗng: "No program configured / Scan QR..." | Chỉ 4 item tĩnh, không đổi màu, không có empty state, không chọn được |
-| Program Details | Name, Status, Schedule, AI, Rules, Relays, Last run + biến thể AI mất kết nối (STOPPED, Disconnected, Reason) | Chỉ 4 dòng tĩnh (`Schedule, AI Status, Rules/Relays, Last run`), không có Name/Status riêng, không có Reason |
-| AI | Empty state; Offline + "Error: No response"; Test Recognition **không kích relay**; View Rules; Reconnect; Disable | 3 màn tĩnh, không có hành động, không có trạng thái offline/empty |
-| Weekly Schedule | Chọn relay 1–8, chọn ngày kiểu báo thức, đặt ON/OFF, ENABLED/DISABLED, 2–3 lịch/relay | Chỉ hiển thị 1 lịch tĩnh, không edit |
-| Relay source | Manual / Weekly Schedule / Program / AI Rule / Web App; ưu tiên `Safety/Error → Manual → AI Rule/Program → Weekly Schedule`; Safe state từng relay | **Đã có** arbiter SAFETY > MANUAL > RULE > SCHEDULE, `relay_src`, `relay_safe_mask`, `safety_active`; nguồn AI Rule/Web App và lưu Flash vẫn thuộc P6 |
-| Status | System (có dòng System), Connections (Signal riêng, USB riêng, chú giải màu), Diagnostics (bình thường + lỗi E201, Last check, Last error, Recheck/Acknowledge) | Thiếu một số dòng; Diagnostics chỉ có 3 dòng hành động tĩnh, không có lỗi/lịch sử |
-| Settings | 9 mục còn lại đều mở được (Language, Date & Time, Network, Display, Device Name, Firmware Update, Device Information, Restart, Factory Reset) | Chỉ có màn QR; 9 mục kia không có màn con/hành vi |
-| QR | QR động theo IP/PIN, PIN hết hạn 2–5 phút | Chỉ label tĩnh, không có ảnh QR (`images[1]={0}`, `LV_USE_QRCODE=0`) |
-| Web App | Smart AI Relay Studio: WHEN–IF–THEN kéo–thả, Validate/Simulate, Upload/Download, Online Monitor, Error List, backup/rollback, OTA, AP mode/PIN | **Chưa có** trên firmware: chưa có HTTP/WebSocket server, rule engine, lưu Flash, OTA, WDT. Chỉ có driver AT CJM410 + service SoftAP/TCP cơ bản |
-| Nguồn tài liệu | NOTE là spec UI/hành vi "Smart AI Relay" | `docs/PLC_DESIGN.md` là kế hoạch cũ theo mô hình PLC step (`plc_engine`) - **khác mô hình** WHEN-IF-THEN + Web Studio của NOTE; nên dùng tài liệu này làm kế hoạch mới |
+> Goal: from the current 15 static EEZ screens → a real working UI per the NOTE: Home / Program / AI / Relay Control / Status / Settings, fully wired to drivers through the service layer, then paving the way for Web Studio (WHEN-IF-THEN), Flash storage, upload/rollback, OTA.
 
 ---
 
-## 1. Kiến trúc đích
+## 0. Current-state audit conclusion
+
+### 0.1 Are drivers integrated into the UI yet?
+
+| Item | Current state | Evidence |
+|---|---|---|
+| LCD + touch → LVGL | **Integrated** (via `R_DISPLAY_SVC`) | `src/ui/core/src/lvgl_port.c` calls `R_DISPLAY_SVC_BlitRgb565`, `R_DISPLAY_SVC_TouchProcess`; `src/applications/src/r_demo_ui.c` calls `R_DISPLAY_SVC_Init()` → `lvgl_port_init()` → `lvgl_port_handler(5)` |
+| Other drivers → UI | **No** | Under `src/ui/**` (except third-party LVGL) there are no calls to `R_RELAY_SVC_*`, `R_RTC_SVC_*`, `R_HUSKY_SVC_*`, `R_CJM410_SVC_*`, `R_IOPIN_SVC_*`, `R_BTN_SVC_*`, `R_SYS_SVC_*`, `R_APP_*` |
+| Touch events | **No** | `screens.c` has **0** `lv_obj_add_event_cb`, **0** `LV_OBJ_FLAG_CLICKABLE`; only 8 `lv_switch` (relay control) that nobody reads |
+| Dynamic data | **No** | Every label uses `lv_label_set_text_static(obj, "...sample...")`; `ui_tick()` and all `tick_screen_*()` are empty |
+| Touch/keys buttons | Not wired | `r_demo_ui.c` only auto-advances screens every 4 s (`R_DEMO_UI_SCREEN_MS = 4000`), never reads `R_BTN_SVC_*` |
+| App layer | Unused scaffold | `r_app_controller.c`, `r_app_state_machine.c` = **0 bytes**; `r_app_display/relay/camera/wifi/rtc/iopin/...` are sample wrappers the UI does not include; `hal_entry.c` only calls `R_APP_Main()` which picks 1 demo |
+| Selected demo | `APP_DEMO_SELECT = APP_DEMO_LCDTEST` | `src/applications/inc/r_app_config.h`; current ELF 14,684 text / 0 data / 7,280 bss (UI/LVGL excluded by gc-sections) |
+| UI build | Present | `Debug/src/ui/core/src/subdir.mk` builds `images.c, lvgl_port.c, screens.c, styles.c, ui.c`; LVGL 8.3.11 in `src/third_party/lvgl/`; note `src/ui/screens/**` (`r_ui_*.c`) is old fully-commented code, unused |
+
+**Summary:** the EEZ UI already displays (with `APP_DEMO_UI=10`) but is a **static shell**. Only the display/touch driver is wired into LVGL; all business logic (relay, RTC, Wi-Fi, AI camera, IO, buttons, system) is neither called nor shown by the UI.
+
+### 0.2 Does the logic follow the NOTE file?
+
+**Screen content: follows the NOTE samples (~70%), but logic: nothing yet.**
+
+Already matching the NOTE (as sample text):
+- 15 screens: MAIN_MENU (6 tiles), HOME (`SYSTEM OVERVIEW`, 5 rows), PROGRAMS (Office Mode / Home Security / Night Mode / Machine Access), PROGRAM_DETAIL, PROGRAM_ACTIONS, AI_MODULES (Entrance Camera - HuskyLens), AI_DETAIL, AI_ACTIONS, RELAY_CONTROL (8 relays: Door Lock, Alarm Siren, Reject Pusher, Work Light, Fan 1, Conveyor, Valve A, Spare), RELAY_SCHEDULE, STATUS_SYSTEM, STATUS_NETWORK (`CONNECTIONS`), STATUS_DIAG, SETTINGS (10 items), QR_SCREEN (`PIN 4829`, `04:59`, `192.168.1.50`).
+
+Not yet matching / missing vs the NOTE:
+
+| Area | NOTE requirement | Current code |
+|---|---|---|
+| Relay Control page 3/3 | `RELAY DETAILS`: State, Mode, Controlled, Next action, Safe state, Pulse, Last action, Safe mode | **Exists** as dynamic screen 16 built directly with LVGL in `r_ui_adapter.c` (`screens.c` untouched); pulse + per-relay safe state + global safe mode work through engine/runtime |
+| Program states | RUNNING/READY/STOPPED/DISABLED/ERROR + colors; empty: "No program configured / Scan QR..." | Only 4 static items, no color changes, no empty state, not selectable |
+| Program Details | Name, Status, Schedule, AI, Rules, Relays, Last run + AI-disconnected variant (STOPPED, Disconnected, Reason) | Only 4 static rows (`Schedule, AI Status, Rules/Relays, Last run`), no dedicated Name/Status, no Reason |
+| AI | Empty state; Offline + "Error: No response"; Test Recognition **never drives relays**; View Rules; Reconnect; Disable | 3 static screens, no actions, no offline/empty states |
+| Weekly Schedule | Pick relay 1–8, alarm-style day pick, set ON/OFF, ENABLED/DISABLED, 2–3 schedules/relay | Shows 1 static schedule only, no editing |
+| Relay source | Manual / Weekly Schedule / Program / AI Rule / Web App; priority `Safety/Error → Manual → AI Rule/Program → Weekly Schedule`; per-relay Safe state | **Exists**: SAFETY > MANUAL > RULE > SCHEDULE arbiter, `relay_src`, `relay_safe_mask`, `safety_active`; AI Rule/Web App sources and Flash storage remain P6 |
+| Status | System (with System row), Connections (separate Signal, separate USB, color legend), Diagnostics (normal + E201 error, Last check, Last error, Recheck/Acknowledge) | Some rows missing; Diagnostics only 3 static action rows, no errors/history |
+| Settings | The other 9 items all open (Language, Date & Time, Network, Display, Device Name, Firmware Update, Device Information, Restart, Factory Reset) | Only the QR screen exists; the other 9 have no sub-screen/behavior |
+| QR | Dynamic QR by IP/PIN, PIN expires in 2–5 min | Static labels only, no QR image (`images[1]={0}`, `LV_USE_QRCODE=0`) |
+| Web App | Smart AI Relay Studio: WHEN–IF–THEN drag-and-drop, Validate/Simulate, Upload/Download, Online Monitor, Error List, backup/rollback, OTA, AP mode/PIN | **Absent** on firmware: no HTTP/WebSocket server, rule engine, Flash storage, OTA, WDT yet. Only the CJM410 AT driver + basic SoftAP/TCP service |
+| Source of truth | The NOTE is the UI/behavior spec for "Smart AI Relay" | `docs/PLC_DESIGN.md` is an older plan around a step-PLC model (`plc_engine`) - **a different model** from the NOTE's WHEN-IF-THEN + Web Studio; use this document as the new plan |
+
+---
+
+## 1. Target architecture
 
 ```
-┌──────────────────────────── UI (LVGL 8.3 + EEZ screens, giữ nguyên screens.c) ───────────────────────────┐
-│  src/ui/core/**            (EEZ export: 15 màn + object toàn cục `objects`)                               │
-│  r_ui_adapter.c  (MỚI)     - nghe sự kiện chạm/switch/nút vật lý → gửi lệnh                                    │
-│                            - refresh 200 ms: snapshot → label/màu/switch/visibility                        │
-│  r_ui_extra.c    (MỚI)     - màn động bổ sung: Relay Details, Settings sub-pages, dialog xác nhận         │
+┌──────────────────────────── UI (LVGL 8.3 + EEZ screens, screens.c kept as-is) ───────────────────────────┐
+│  src/ui/core/**            (EEZ export: 15 screens + global `objects` object)                            │
+│  r_ui_adapter.c  (NEW)     - listens to touch/switch/physical-key events → sends commands                │
+│                            - refresh 200 ms: snapshot → labels/colors/switches/visibility                │
+│  r_ui_extra.c    (NEW)     - extra dynamic screens: Relay Details, Settings sub-pages, confirm dialogs   │
 └───────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-                    │ lệnh (r_app_cmd_t)                         ▲ snapshot (r_app_snapshot_t, read-only)
+                    │ commands (r_app_cmd_t)                         ▲ snapshot (r_app_snapshot_t, read-only)
                     ▼                                             │
-┌──────────────────────────── APP / RUNTIME (bare-metal, 1 vòng lặp 5 ms) ──────────────────────────────────┐
-│  r_app_runtime.c (MỚI)  - init service theo thứ tự ưu tiên, vòng lặp 5 ms, lịch refresh, idle hook        │
-│  r_app_model.h   (MỚI)  - snapshot + enum + bảng relay/program/AI/schedule/lỗi                              │
-│  r_app_store.c   (MỚI)  - cấu hình hiện hành (RAM) + lưu/đọc Flash + backup/rollback (phase 6)             │
-│  r_app_engine.c  (MỚI)  - Rule Engine (WHEN-IF-THEN) + Weekly Schedule + ưu tiên nguồn relay + safe state  │
-│  r_app_web.c     (MỚI)  - Web API/WebSocket + auth PIN (phase 6)                                            │
+┌──────────────────────────── APP / RUNTIME (bare-metal, one 5 ms loop) ──────────────────────────────────┐
+│  r_app_runtime.c (NEW)  - service init in priority order, 5 ms loop, refresh cadence, idle hook       │
+│  r_app_model.h   (NEW)  - snapshot + enums + relay/program/AI/schedule/error tables                      │
+│  r_app_store.c   (NEW)  - live configuration (RAM) + Flash save/load + backup/rollback (phase 6)         │
+│  r_app_engine.c  (NEW)  - Rule Engine (WHEN-IF-THEN) + Weekly Schedule + relay source priority + safe  │
+│  r_app_web.c     (NEW)  - Web API/WebSocket + PIN auth (phase 6)                                         │
 └───────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-                    │ R_*_SVC_* (service layer hiện có)
+                    │ R_*_SVC_* (existing service layer)
                     ▼
    R_RELAY_SVC · R_RTC_SVC · R_HUSKY_SVC · R_CJM410_SVC · R_IOPIN_SVC · R_BTN_SVC · R_SYS_SVC · R_USB_SVC · R_RS485_SVC
                     │
                     ▼
-   driver → FSP → hardware (8 relay, DS1307, HuskyLens, CJM410, XPT2046, ILI9341, ...)
+   driver → FSP → hardware (8 relays, DS1307, HuskyLens, CJM410, XPT2046, ILI9341, ...)
 ```
 
-Nguyên tắc:
-1. **Không sửa `screens.c`/`screens.h`** (EEZ sinh lại sẽ mất). Mọi binding nằm ở adapter qua `objects.*` toàn cục.
-2. UI **không gọi driver trực tiếp**; chỉ đọc snapshot và gửi command. Runtime quyết định thực thi (kiểm tra ưu tiên/safe state).
-3. Một nguồn dữ liệu duy nhất: service → runtime cập nhật `r_app_snapshot_t` → adapter vẽ.
-4. Cooperative, không RTOS: giữ vòng lặp 5 ms; refresh text 200 ms, đồng hồ 1 s/lần, cập nhật ngay khi có command/touch.
-5. Giữ `APP_DEMO_SELECT = APP_DEMO_LCDTEST` trong lúc phát triển; thêm `APP_DEMO_APP = 12` cho firmware hoàn chỉnh; không copy `src` sang project download.
+Principles:
+1. **Never edit `screens.c`/`screens.h`** (EEZ regeneration would lose it). All bindings live in the adapter via the global `objects.*`.
+2. The UI **never calls drivers directly**; it only reads the snapshot and posts commands. The runtime decides execution (priority/safe-state checks).
+3. One data source: services → runtime updates `r_app_snapshot_t` → adapter draws.
+4. Cooperative, no RTOS: keep the 5 ms loop; text refresh 200 ms, clock once per second, immediate updates on command/touch.
+5. Keep `APP_DEMO_SELECT = APP_DEMO_LCDTEST` during development; add `APP_DEMO_APP = 12` for the full firmware; never copy `src` into a downloaded project.
 
 ---
 
 ## 2. Data model (`src/applications/inc/r_app_model.h`)
 
 ```c
-/* Thứ tự ưu tiên nguồn điều khiển relay (số nhỏ = ưu tiên cao). */
+/* Relay control source priority (smaller = higher priority). */
 typedef enum {
-    R_SRC_SAFETY = 0,   /* fault / safe state / stop khẩn cấp */
-    R_SRC_MANUAL,       /* người dùng: UI Relay Control, nút vật lý, Web App manual */
+    R_SRC_SAFETY = 0,   /* fault / safe state / emergency stop */
+    R_SRC_MANUAL,       /* user: UI Relay Control, physical buttons, Web App manual */
     R_SRC_RULE,         /* AI Rule + Program (WHEN-IF-THEN) */
     R_SRC_SCHEDULE,     /* Weekly Schedule */
     R_SRC_COUNT
@@ -105,9 +105,9 @@ typedef enum { AI_NOT_CONFIGURED, AI_OFFLINE, AI_CONNECTING, AI_CONNECTED } r_ai
 typedef enum { NET_NOT_CONFIGURED, NET_DISCONNECTED, NET_CONNECTING, NET_CONNECTED } r_net_state_t;
 typedef enum { SYS_READY, SYS_WARNING, SYS_ERROR } r_sys_state_t;
 
-#define R_MAX_PROGRAMS      20u   /* giới hạn NOTE: 20-50, chốt 20 cho RAM/Flash nội */
-#define R_MAX_BLOCKS        20u   /* block / chương trình */
-#define R_MAX_SCHEDULES     3u    /* lịch / relay */
+#define R_MAX_PROGRAMS      20u   /* NOTE limit: 20-50, settled at 20 for internal RAM/Flash */
+#define R_MAX_BLOCKS        20u   /* blocks / program */
+#define R_MAX_SCHEDULES     3u    /* schedules / relay */
 #define R_MAX_AI_MODULES    4u
 #define R_ERR_LOG_SIZE      16u
 #define R_NAME_LEN          24u
@@ -120,7 +120,7 @@ typedef struct {
     uint8_t        relay_mask, rule_count;
     char           schedule_text[24];   /* "Mon-Fri 08:00-18:00" */
     char           last_run_text[16];   /* "Today 08:00" */
-    char           reason[32];          /* "AI connection lost" khi lỗi */
+    char           reason[32];          /* "AI connection lost" on error */
 } r_program_info_t;
 typedef struct {
     char          name[R_NAME_LEN];     /* "Entrance Camera" */
@@ -129,7 +129,7 @@ typedef struct {
     r_ai_state_t  state;
     bool          enabled;
     char          function[24];         /* "Face Recognition" */
-    char          last_result[24];      /* "Tim / ID 01" */
+    char          last_result[24];      /* "Found / ID 01" */
     char          last_detect[8];       /* "11:58" */
     uint8_t       action_relay;         /* 0..7, 0xFF = none */
     char          error[24];            /* "No response" */
@@ -149,92 +149,92 @@ typedef struct {
     /* clock */
     bool          rtc_valid; uint8_t hour, minute, second;
     /* relay */
-    uint8_t       relay_mask;                 /* trạng thái thực từ R_RELAY_SVC_GetMask() */
-    r_src_t       relay_src[8];               /* nguồn đang điều khiển từng relay */
+    uint8_t       relay_mask;                 /* real state from R_RELAY_SVC_GetMask() */
+    r_src_t       relay_src[8];               /* source currently driving each relay */
     bool          relay_pulse[8];
     uint8_t       relay_safe_mask;
-    char          relay_name[8][R_NAME_LEN];  /* "Door Lock"... từ cấu hình, mặc định như NOTE */
+    char          relay_name[8][R_NAME_LEN];  /* "Door Lock"... from configuration, NOTE defaults */
     char          relay_last_action[8][40];   /* "Schedule -> R1 ON" */
     char          relay_last_time[8][8];      /* "08:00" */
     char          relay_next_action[8][24];   /* "OFF at 18:00" */
     /* schedules */
     r_schedule_t  schedule[8][R_MAX_SCHEDULES];
-    /* chương trình */
+    /* programs */
     r_program_info_t prog[R_MAX_PROGRAMS]; uint8_t prog_count, prog_selected, prog_running;
     /* AI */
     r_ai_info_t   ai[R_MAX_AI_MODULES]; uint8_t ai_count;
     /* network */
     r_net_state_t wifi_state; int8_t wifi_rssi_dbm; char ip[16];
     bool          webapp_online, usb_connected;
-    /* chẩn đoán */
+    /* diagnostics */
     r_err_entry_t errors[R_ERR_LOG_SIZE]; uint8_t error_count;
     bool          last_check_pass;
     char          last_error[32];
-    /* sự kiện gần nhất cho Home */
+    /* latest event for Home */
     char          last_event[48]; char last_event_time[8];
 } r_app_snapshot_t;
 ```
 
-Ghi chú: các trường `char[]` cố định để không dùng malloc; kích thước ước tính < 4 KB cho snapshot, an toàn RAM (512 KB).
+Note: all `char[]` fields are fixed-size (no malloc); the snapshot is estimated < 4 KB, safe for the 512 KB RAM.
 
 ---
 
-## 3. Ma trận màn hình ↔ dữ liệu / hành vi (theo NOTE)
+## 3. Screen ↔ data / behavior matrix (per the NOTE)
 
-Ký hiệu: `T` = text label, `C` = màu/nền, `V` = ẩn/hiện, `S` = switch, `E` = sự kiện chạm.
+Legend: `T` = text label, `C` = color/background, `V` = show/hide, `S` = switch, `E` = touch event.
 
-| Màn (screen ID) | Binding từ snapshot | Hành vi (command) |
+| Screen (screen ID) | Binding from snapshot | Behavior (command) |
 |---|---|---|
-| MAIN_MENU (1) | `m_title,m_relay_cnt,m_wifi,m_ai,m_ai_led,m_clock,m_soft`; màu LED AI/WiFi; `m_soft` = "SAR-000128 • Ready/Warning" | `E`: 6 tile → `loadScreen` HOME/PROGRAMS/AI_MODULES/RELAY_CONTROL/STATUS_SYSTEM/SETTINGS |
-| HOME (2) | `home_pbadge` + `home_k3/v3` (Network) + `home_v0..v4`; chế độ thường `SYSTEM OVERVIEW`/`READY` xanh; cảnh báo `SYSTEM WARNING`/đỏ, Program STOPPED, AI Disconnected, Relays 0/8, Last event "AI connection lost" | `E`: `home_soft` (← Menu) → MAIN_MENU; `home_btn_home` → MAIN_MENU |
-| PROGRAMS (3) | 4 item `_a/_b`: tên + trạng thái; màu theo state (RUNNING xanh, READY trắng, STOPPED vàng, DISABLED xám, ERROR đỏ); empty state khi `prog_count==0` ("No program configured / Scan QR code...") | `E` item: chọn + mở PROGRAM_DETAIL (hoặc chọn rồi OK); `soft` → MAIN_MENU; `hint` → chi tiết; highlight item đang chọn |
-| PROGRAM_DETAIL (4) | `ptitle`=tên; `pbadge` + màu = state; `k0..v3` = Schedule / AI Status / Rules + Relays / Last run; khi AI offline: thêm `Reason: AI connection lost` (dùng `k3/v3` hoặc label động) | `E`: `soft` → PROGRAMS; `hint` → PROGRAM_ACTIONS; back → list |
-| PROGRAM_ACTIONS (5) | `item0..2`: Start/Resume (đổi thành Pause khi RUNNING), Stop, Enable/Disable | `E` OK: gửi `CMD_PROG_START/STOP/TOGGLE_ENABLE(prog_selected)`; cập nhật badge/hint |
-| AI_MODULES (6) | `item0_a/b` = "Entrance Camera (HuskyLens)" + CONNECTED/OFFLINE; màu; empty state khi `ai_count==0` | `E`: item → AI_DETAIL; `soft` → MAIN_MENU |
-| AI_DETAIL (7) | `ptitle` = tên; `pbadge` = CONNECTED/OFFLINE + màu; `k0..v3` = Hardware/Port, Function, Last Result + time, Action; offline thêm `Error: No response` | `E`: `soft` → AI_MODULES; `hint` → AI_ACTIONS |
-| AI_ACTIONS (8) | `item0..3`: Test Recognition, View AI-Relay Rules, Reconnect Module, Disable/Enable Module | `E` OK: `CMD_AI_TEST` (chỉ query, **không đóng relay**), `CMD_AI_VIEW_RULES` (màn/overlay danh sách rule), `CMD_AI_RECONNECT` (re-init/Update), `CMD_AI_DISABLE` |
-| RELAY_CONTROL (9) | 8 card `_n/_d` (tên relay lấy từ cấu hình), `relay_sw0..7` = bit `relay_mask`; màu card theo ON/OFF + nguồn (AUTO/MANUAL) | `E` `LV_EVENT_VALUE_CHANGED` trên `relay_swN`: `CMD_RELAY_MANUAL(n, checked)`; refresh lại switch theo snapshot thực (nếu bị reject thì revert) |
-| RELAY_SCHEDULE (10) | `v0` = "R1 - Door Lock"; `v1` = slot #; `v2` = "MTWTF--"; `v3` = "08:00 → 18:00"; `v4` = ENABLED/DISABLED + màu | `E`: chọn relay (item/‹›), chọn slot, chọn ngày (toggle 7 nút), sửa giờ ON/OFF (nút +/- hoặc keypad), toggle ENABLED; `soft` → Relay Control; `hint` → Relay Details |
-| **RELAY_DETAILS (MỚI, 16)** | `v`: Relay, State, Mode (AUTO/MANUAL), Controlled (Manual/Schedule/Program/AI Rule/Web App), Next action, Safe state, Pulse, Last action + time | `E`: `soft` → Schedule; `hint` → Relay Control; đổi Safe state / Pulse (nếu cho phép) |
-| STATUS_SYSTEM (11) | `pbadge` + màu = READY/WARNING/ERROR; `k0..v3` = System, Program, AI, Relays, Warnings, Uptime, Firmware (cần bổ sung dòng hoặc gộp khéo) | `E`: `soft` → MAIN_MENU; `hint` → STATUS_NETWORK |
-| STATUS_NETWORK (12) | `k0..v3`: Wi-Fi + màu, Signal (dBm), IP, Web App, AI Module + Interface, USB | `E`: `soft` → STATUS_SYSTEM; `hint` → STATUS_DIAG |
-| STATUS_DIAG (13) | Bình thường: "No active errors", Last check PASS, Last error None; khi lỗi: active warnings, E201 + text + time + action, list item đổi thành Recheck/Acknowledge/View History | `E`: Run System Check → chạy self-test các service; Acknowledge → đánh dấu lỗi; Clear History → xoá ring buffer |
-| SETTINGS (14) | 10 item; `pbadge` = 1/10 (hoặc số mục hiện có) | `E`: Scan QR → QR_SCREEN; các mục khác → màn con tương ứng (phase 5) |
-| QR_SCREEN (15) | IP hiện tại, PIN ngẫu nhiên (6 số), đếm ngược hết hạn (2–5 phút), ảnh QR (LVGL qrcode hoặc canvas) | `E`: `soft` → SETTINGS; hết PIN → tự sinh PIN mới + QR mới |
-| **SETTINGS_*** (MỚI) | Language, Date & Time (RTC), Network (Wi-Fi AP/STA), Display (brightness/rotation nếu HW cho phép), Device Name, Firmware Update, Device Information, Restart confirm, Factory Reset confirm | `E`: lưu cấu hình / `R_RTC_SVC_SetDateTime` / `R_SYS_SVC_SoftReset` / reset store |
-| **WEB_STUDIO** | Phần mềm web chạy trên điện thoại/laptop (không phải màn TFT) - giai đoạn 6-7 | Ngoài phạm vi firmware UI |
+| MAIN_MENU (1) | `m_title,m_relay_cnt,m_wifi,m_ai,m_ai_led,m_clock,m_soft`; AI/WiFi LED colors; `m_soft` = "SAR-000128 • Ready/Warning" | `E`: 6 tiles → `loadScreen` HOME/PROGRAMS/AI_MODULES/RELAY_CONTROL/STATUS_SYSTEM/SETTINGS |
+| HOME (2) | `home_pbadge` + `home_k3/v3` (Network) + `home_v0..v4`; normal mode `SYSTEM OVERVIEW`/`READY` green; warning `SYSTEM WARNING`/red, Program STOPPED, AI Disconnected, Relays 0/8, Last event "AI connection lost" | `E`: `home_soft` (← Menu) → MAIN_MENU; `home_btn_home` → MAIN_MENU |
+| PROGRAMS (3) | 4 items `_a/_b`: name + state; color by state (RUNNING green, READY primary, STOPPED amber, DISABLED gray, ERROR red); empty state when `prog_count==0` ("No program configured / Scan QR code...") | `E` item: select + open PROGRAM_DETAIL (or select then OK); `soft` → MAIN_MENU; `hint` → detail; highlight the selected item |
+| PROGRAM_DETAIL (4) | `ptitle`=name; `pbadge` + color = state; `k0..v3` = Schedule / AI Status / Rules + Relays / Last run; when AI offline add `Reason: AI connection lost` (via `k3/v3` or a dynamic label) | `E`: `soft` → PROGRAMS; `hint` → PROGRAM_ACTIONS; back → list |
+| PROGRAM_ACTIONS (5) | `item0..2`: Start/Resume (becomes Pause when RUNNING), Stop, Enable/Disable | `E` OK: send `CMD_PROG_START/STOP/TOGGLE_ENABLE(prog_selected)`; update badge/hint |
+| AI_MODULES (6) | `item0_a/b` = "Entrance Camera (HuskyLens)" + CONNECTED/OFFLINE; color; empty state when `ai_count==0` | `E`: item → AI_DETAIL; `soft` → MAIN_MENU |
+| AI_DETAIL (7) | `ptitle` = name; `pbadge` = CONNECTED/OFFLINE + color; `k0..v3` = Hardware/Port, Function, Last Result + time, Action; offline adds `Error: No response` | `E`: `soft` → AI_MODULES; `hint` → AI_ACTIONS |
+| AI_ACTIONS (8) | `item0..3`: Test Recognition, View AI-Relay Rules, Reconnect Module, Disable/Enable Module | `E` OK: `CMD_AI_TEST` (query only, **never drives relays**), `CMD_AI_VIEW_RULES` (rule list screen/overlay), `CMD_AI_RECONNECT` (re-init/Update), `CMD_AI_DISABLE` |
+| RELAY_CONTROL (9) | 8 cards `_n/_d` (relay names from configuration), `relay_sw0..7` = `relay_mask` bits; card color by ON/OFF + source (AUTO/MANUAL) | `E` `LV_EVENT_VALUE_CHANGED` on `relay_swN`: `CMD_RELAY_MANUAL(n, checked)`; refresh switches from the real snapshot (revert if rejected) |
+| RELAY_SCHEDULE (10) | `v0` = "R1 - Door Lock"; `v1` = slot #; `v2` = "MTWTF--"; `v3` = "08:00 → 18:00"; `v4` = ENABLED/DISABLED + color | `E`: pick relay (item/‹›), pick slot, pick days (toggle 7 buttons), edit ON/OFF times (+/- buttons or keypad), toggle ENABLED; `soft` → Relay Control; `hint` → Relay Details |
+| **RELAY_DETAILS (NEW, 16)** | `v`: Relay, State, Mode (AUTO/MANUAL), Controlled (Manual/Schedule/Program/AI Rule/Web App), Next action, Safe state, Pulse, Last action + time | `E`: `soft` → Schedule; `hint` → Relay Control; change Safe state / Pulse (if allowed) |
+| STATUS_SYSTEM (11) | `pbadge` + color = READY/WARNING/ERROR; `k0..v3` = System, Program, AI, Relays, Warnings, Uptime, Firmware (extra rows or careful merging needed) | `E`: `soft` → MAIN_MENU; `hint` → STATUS_NETWORK |
+| STATUS_NETWORK (12) | `k0..v3`: Wi-Fi + color, Signal (dBm), IP, Web App, AI Module + Interface, USB | `E`: `soft` → STATUS_SYSTEM; `hint` → STATUS_DIAG |
+| STATUS_DIAG (13) | Normal: "No active errors", Last check PASS, Last error None; on error: active warnings, E201 + text + time + action, list items become Recheck/Acknowledge/View History | `E`: Run System Check → run the service self-test; Acknowledge → mark the error; Clear History → clear the ring buffer |
+| SETTINGS (14) | 10 items; `pbadge` = 1/10 (or the item count) | `E`: Scan QR → QR_SCREEN; other items → their sub-screens (phase 5) |
+| QR_SCREEN (15) | Current IP, random PIN (6 digits), expiry countdown (2–5 min), QR image (LVGL qrcode or canvas) | `E`: `soft` → SETTINGS; PIN expiry → auto-generate a new PIN + QR |
+| **SETTINGS_* (NEW)** | Language, Date & Time (RTC), Network (Wi-Fi AP/STA), Display (brightness/rotation if HW allows), Device Name, Firmware Update, Device Information, Restart confirm, Factory Reset confirm | `E`: save configuration / `R_RTC_SVC_SetDateTime` / `R_SYS_SVC_SoftReset` / reset store |
+| **WEB_STUDIO** | Web software running on a phone/laptop (not a TFT screen) - phases 6-7 | Out of firmware-UI scope |
 
-**Font/language:** text mẫu đang là tiếng Anh; font Montserrat **không có dấu tiếng Việt**. Nếu UI cần tiếng Việt phải tạo font subset (Roboto/Be Vietnam Pro) và thay trong EEZ; nếu giữ tiếng Anh như NOTE thì không cần.
+**Font/language:** the sample text is English; the Montserrat font **has no Vietnamese diacritics**. A Vietnamese UI would need a subset font (Roboto/Be Vietnam Pro) swapped in EEZ; keeping English as in the NOTE needs nothing.
 
 ---
 
-## 4. Kịch bản code theo giai đoạn
+## 4. Phased code plan
 
-Ước lượng: UI firmware (P1–P5) ≈ 8–11 ngày công; Web App + engine + Flash/OTA (P6–P7) ≈ 8–13 ngày công nữa. Mỗi phase đều build được và test được độc lập.
+Estimate: firmware UI (P1–P5) ≈ 8–11 man-days; Web App + engine + Flash/OTA (P6–P7) ≈ another 8–13 man-days. Every phase builds and is testable independently.
 
-### Phase 0 - Chuẩn bị (0.5 ngày)
+### Phase 0 - Preparation (0.5 day)
 
-Việc làm:
-1. Thêm `APP_DEMO_APP 12` vào `src/applications/inc/r_app_config.h`, thêm nhánh vào `R_APP_Main()` (`r_app_main.c`) và prototype `R_DEMO_App_Run()` trong `r_demo.h`. **Giữ nguyên `APP_DEMO_SELECT = APP_DEMO_LCDTEST`.**
-2. Tạo file mới:
+Tasks:
+1. Add `APP_DEMO_APP 12` to `src/applications/inc/r_app_config.h`, add the branch in `R_APP_Main()` (`r_app_main.c`) and the `R_DEMO_App_Run()` prototype in `r_demo.h`. **Keep `APP_DEMO_SELECT = APP_DEMO_LCDTEST`.**
+2. Create new files:
    - `src/applications/inc/r_app_model.h`
    - `src/applications/inc/r_app_runtime.h`, `src/applications/src/r_app_runtime.c`
    - `src/applications/inc/r_ui_adapter.h`, `src/applications/src/r_ui_adapter.c`
-   - `src/applications/src/r_demo_app.c` (chứa `R_DEMO_App_Run()`)
-3. Cập nhật `Debug/src/applications/src/subdir.mk` thêm 4 object mới (theo đúng mẫu e2studio); nếu e2studio regenerate makefile thì thêm lại (ghi chú như `lvgl_eez.mk` cũ). Có thể tách `Debug/r_app.mk` + `-include r_app.mk` trong `Debug/makefile` để đỡ bị ghi đè.
-4. Chốt: thứ tự init service, chu kỳ refresh, ai sở hữu touch (LVGL).
+   - `src/applications/src/r_demo_app.c` (holds `R_DEMO_App_Run()`)
+3. Update `Debug/src/applications/src/subdir.mk` with the 4 new objects (following the e2studio pattern exactly); if e2studio regenerates the makefiles, re-add them (note as with the old `lvgl_eez.mk`). Optionally split into `Debug/r_app.mk` + `-include r_app.mk` in `Debug/makefile` to resist overwrites.
+4. Decide: service init order, refresh cadence, who owns touch (LVGL).
 
-Tiêu chí: build `make -C Debug -j8 all` pass; `APP_DEMO_APP` biên dịch được (riêng khi đổi selector); ELF LCDTEST không đổi.
+Criteria: `make -C Debug -j8 all` passes; `APP_DEMO_APP` compiles (when the selector is switched); the LCDTEST ELF is unchanged.
 
-### Phase 1 - Model + Runtime + Adapter khung, bind statusbar/clock (1–1.5 ngày)
+### Phase 1 - Model + Runtime + adapter skeleton, bind status bar/clock (1–1.5 days)
 
-File: `r_app_runtime.c`, `r_ui_adapter.c`, `r_demo_app.c`.
+Files: `r_app_runtime.c`, `r_ui_adapter.c`, `r_demo_app.c`.
 
 `r_demo_app.c`:
 ```c
 void R_DEMO_App_Run(void)
 {
-    (void) R_APP_Runtime_Init();        /* display + LVGL trước, service sau */
+    (void) R_APP_Runtime_Init();        /* display + LVGL first, services after */
     for (;;)
     {
         R_APP_Runtime_Loop5ms();        /* poll services + engine + lvgl_port_handler(5) */
@@ -243,24 +243,24 @@ void R_DEMO_App_Run(void)
 }
 ```
 
-`r_app_runtime.c` (khung):
+`r_app_runtime.c` (skeleton):
 ```c
 static uint32_t s_now_ms;
 
 fsp_err_t R_APP_Runtime_Init(void)
 {
-    /* 1. Hiển thị trước để màn hình lên sớm (như backup hal_entry_bringup_all.c.bak) */
+    /* 1. Display first so the screen comes up early (like the hal_entry_bringup_all.c.bak backup) */
     if (FSP_SUCCESS != R_DISPLAY_SVC_Init()) { return FSP_ERR_NOT_OPEN; }
     lvgl_port_init();
     lvgl_port_handler(5U);
 
-    /* 2. Service: từng cái độc lập, lỗi thì ghi warning chứ không halt */
+    /* 2. Services: each independent, failures warn instead of halting */
     (void) R_SYS_SVC_Init();
     (void) R_RELAY_SVC_Init();
     (void) R_BTN_SVC_Init();
     (void) R_RTC_SVC_Init();
-    (void) R_CAMERA_APP_Init();  /* R_HUSKY_SVC_Init() - xem phase 4 */
-    /* Wi-Fi: khởi tạo sau cùng vì AT boot lâu; idle_hook phải pump LVGL/USB/RS485 */
+    (void) R_CAMERA_APP_Init();  /* R_HUSKY_SVC_Init() - see phase 4 */
+    /* Wi-Fi: init last because AT boot is slow; the idle_hook must pump LVGL/USB/RS485 */
     /* (void) R_CJM410_SVC_Init(app_idle_hook); */
     R_UI_Adapter_Init();
     return FSP_SUCCESS;
@@ -273,14 +273,14 @@ void R_APP_Runtime_Loop5ms(void)
     static uint32_t last_ui_ms;
 
     s_now_ms += 5U;
-    (void) R_BTN_SVC_Process(5U, &btn);       /* nút vật lý (nếu có) */
-    (void) R_RELAY_SVC_Process(5U, &relay);   /* bắt buộc để pulse/anti-chatter chạy */
+    (void) R_BTN_SVC_Process(5U, &btn);       /* physical buttons (if any) */
+    (void) R_RELAY_SVC_Process(5U, &relay);   /* required for pulses/anti-chatter */
     (void) R_SYS_SVC_Process(5U, &sys_status);
     s_app.btn_actions = btn.actions;
 
-    /* service khác: RTC đọc mỗi 1 s; Husky mỗi 200 ms; Wi-Fi poll line; ... */
+    /* other services: RTC read every 1 s; Husky every 200 ms; Wi-Fi line poll; ... */
 
-    lvgl_port_handler(5U);                    /* LVGL sở hữu touch */
+    lvgl_port_handler(5U);                    /* LVGL owns touch */
     if ((s_now_ms - last_ui_ms) >= 200U)
     {
         last_ui_ms = s_now_ms;
@@ -289,66 +289,66 @@ void R_APP_Runtime_Loop5ms(void)
 }
 ```
 
-`r_ui_adapter.c` - helper cập nhật label không churn heap:
+`r_ui_adapter.c` - heap-churn-free label helper:
 ```c
-static char s_txt[64];                 /* buffer tĩnh dùng chung khi format xong copy ngay */
+static char s_txt[64];                 /* shared static buffer, copied right after formatting */
 static void ui_set_text(lv_obj_t * lbl, char const * txt)
 {
     if (NULL == lbl) { return; }
     if (0 != strcmp(lv_label_get_text(lbl), txt)) { lv_label_set_text(lbl, txt); }
 }
 ```
-> Lưu ý: **không** truyền con trỏ buffer tạm vào `lv_label_set_text_static` (LVGL không copy). Dùng `lv_label_set_text` (copy) và chỉ gọi khi text đổi; hoặc buffer tĩnh riêng cho từng label. Tránh gọi mỗi 200 ms cho label không đổi.
+> Note: **never** pass a temporary buffer pointer to `lv_label_set_text_static` (LVGL does not copy). Use `lv_label_set_text` (copies) and call only when the text changed; or give each label its own static buffer. Avoid calling every 200 ms for unchanged labels.
 
-Bind statusbar dùng chung cho 15 màn: mỗi màn có prefix khác nhau (`m_`, `home_`, `programs_`, ...), nên tạo bảng con trỏ:
+Shared status-bar binding for all 15 screens: each screen has a different prefix (`m_`, `home_`, `programs_`, ...), so build a pointer table:
 ```c
 typedef struct { lv_obj_t * relay, * wifi, * ai, * ai_led, * clock; } sb_ptrs_t;
 static sb_ptrs_t s_sb[] = {
     { objects.m_relay_cnt, objects.m_wifi, objects.m_ai, objects.m_ai_led, objects.m_clock },
     { objects.home_relay_cnt, objects.home_wifi, objects.home_ai, objects.home_ai_led, objects.home_clock },
-    /* ... 13 màn còn lại ... */
+    /* ... the other 13 screens ... */
 };
 ```
-Màu trạng thái (dùng lại palette trong screens.c): xanh `0x10b981`/`0x22c55e`, vàng `0xf59e0b`, đỏ `0xef4444`, xám `0x64748b`, trắng `0xf1f5f9`.
+Status colors (reuse the palette in screens.c): green `0x10b981`/`0x22c55e`, amber `0xf59e0b`, red `0xef4444`, gray `0x64748b`, white `0xf1f5f9`.
 
-Tiêu chí nghiệm thu (đã điều chỉnh theo phạm vi P1 thực tế):
-- Build `APP_DEMO_APP` pass (link kèm LVGL + UI), build mặc định `APP_DEMO_LCDTEST` giữ nguyên ELF (14.684 text / 0 data / 7.280 bss). Với APP: 291.900 text / 236 data / 239.692 bss (nguồn: `Debug/spi_ek_ra6m5_ep.elf`).
-- Lên màn HOME sau ~1–2 s; statusbar 15 màn đổi `R x/8` theo `R_RELAY_SVC_Process()`; đồng hồ `HH:MM` đổi theo RTC DS1307 (mỗi giây đọc 1 lần).
-- RTC lỗi/không có module hoặc chưa set giờ → clock `--:--`, Home `SYSTEM WARNING` + badge `WARNING` đỏ, Main Menu footer `SAR-000128 • Warning`, Diagnostics có E100/E101; RTC đọc lại được thì tự xoá cảnh báo.
-- Chưa làm trong P1 (đúng kế hoạch P4/P5): camera HuskyLens, Wi-Fi CJM410 → AI/Wi-Fi hiển thị `Not configured` (LED/icon xám) cho tới khi P4/P5 cập nhật snapshot.
+Acceptance criteria (adjusted to the actual P1 scope):
+- Build `APP_DEMO_APP` passes (linked with LVGL + UI), the default `APP_DEMO_LCDTEST` build keeps its ELF (14,684 text / 0 data / 7,280 bss). With APP: 291,900 text / 236 data / 239,692 bss (source: `Debug/spi_ek_ra6m5_ep.elf`).
+- HOME comes up after ~1–2 s; the 15 status bars track `R x/8` from `R_RELAY_SVC_Process()`; the `HH:MM` clock follows the DS1307 (read once per second).
+- RTC fault/missing/unset → clock `--:--`, Home `SYSTEM WARNING` + red `WARNING` badge, Main Menu footer `SAR-000128 • Warning`, Diagnostics shows E100/E101; a readable RTC clears the warning by itself.
+- Not done in P1 (per the P4/P5 plan): HuskyLens camera, CJM410 Wi-Fi → AI/Wi-Fi display `Not configured` (gray LED/icon) until P4/P5 update the snapshot.
 
-> **Đã thực hiện (20/12/2026):** `r_app_model.h`, `r_app_runtime.h/.c`, `r_ui_adapter.h/.c`, `r_demo_app.c`; `r_app_config.h` thêm `APP_DEMO_APP 12`; `r_app_main.c` + `r_demo.h` thêm nhánh `R_DEMO_App_Run()`; `Debug/src/applications/src/subdir.mk` thêm 3 object (`r_app_runtime`, `r_demo_app`, `r_ui_adapter`).
-> Lưu ý triển khai: `R_APP_Runtime_Init()` trả `bool` (không phụ thuộc FSP trong header), snapshot là biến tĩnh `s_snap` (4.912 byte), `s_rt` 96 byte, bảng statusbar `s_sb` 240 byte; adapter chỉ gọi `lv_label_set_text`/style khi giá trị khác (so sánh `.full` cho màu) để tránh churn heap. Chọn màn mới là P2 (hiện `ui_init()` load HOME, không có sự kiện chạm).
+> **Implemented (20/12/2026):** `r_app_model.h`, `r_app_runtime.h/.c`, `r_ui_adapter.h/.c`, `r_demo_app.c`; `r_app_config.h` gained `APP_DEMO_APP 12`; `r_app_main.c` + `r_demo.h` gained the `R_DEMO_App_Run()` branch; `Debug/src/applications/src/subdir.mk` gained 3 objects (`r_app_runtime`, `r_demo_app`, `r_ui_adapter`).
+> Implementation notes: `R_APP_Runtime_Init()` returns `bool` (no FSP dependency in the header), the snapshot is the static `s_snap` (4,912 bytes), `s_rt` 96 bytes, the status-bar table `s_sb` 240 bytes; the adapter only calls `lv_label_set_text`/styles when the value changed (`.full` compare for colors) to avoid heap churn. Screen switching is P2 (currently `ui_init()` loads HOME, no touch events).
 
-> **Đã thực hiện tiếp P2–P5 (20/12/2026):** viết lại `r_ui_adapter.c` cho toàn bộ 15 màn (điều hướng chạm + phím cứng, chọn hàng, toast 2 s màu vàng thay hint, settings 10 mục cửa sổ 5 hàng + editor Date & Time + Device Info + xác nhận 2 lần, Diagnostics main/history phân trang + ACK, Relay Schedule editor 5 hàng, QR PIN 5 phút); thêm `r_app_engine.c/.h` (ưu tiên SAFETY > MANUAL > RULE > SCHEDULE, manual latch/override, 4 chương trình mẫu, 3 slot lịch/relay, next action) và mở rộng `r_app_runtime.c/.h` (hàng đợi lệnh, AI poll/reconnect, self-check, error log E100/E101/E102/E201, RTC set, restart/factory reset). Build `APP_DEMO_APP`: EXIT=0, 0 warning, **333.384 text / 240 data / 240.880 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**. Kịch bản chi tiết từng màn: `docs/SMART_AI_RELAY_UI_SCENARIO.md`. P6–P7 (Web Studio/HTTP/Flash/OTA/WDT) vẫn để sau.
+> **Implemented next, P2–P5 (20/12/2026):** rewrote `r_ui_adapter.c` for all 15 screens (touch + hardware-key navigation, row selection, 2 s amber toast replacing the hint, 10-item settings with a 5-row window + Date & Time editor + Device Info + double-press confirm, Diagnostics main/history paging + ACK, 5-row Relay Schedule editor, 5-minute QR PIN); added `r_app_engine.c/.h` (SAFETY > MANUAL > RULE > SCHEDULE priority, manual latch/override, 4 sample programs, 3 schedule slots/relay, next action) and extended `r_app_runtime.c/.h` (command queue, AI poll/reconnect, self-check, error log E100/E101/E102/E201, RTC set, restart/factory reset). Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **333,384 text / 240 data / 240,880 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**. Per-screen details: `docs/SMART_AI_RELAY_UI_SCENARIO.md`. P6–P7 (Web Studio/HTTP/Flash/OTA/WDT) still deferred.
 
-> **Đã thực hiện tiếp Relay Details + pulse + safe state (20/12/2026):** thêm màn động thứ 16 `RELAY_DETAILS` dựng trực tiếp bằng LVGL trong `r_ui_adapter.c` (`ui_rd_create`, không sửa `screens.c`): status bar/footer theo palette EEZ, 8 hàng State / Mode / Controlled / Next action / Safe state / Pulse / Last action / Safe mode, điều hướng chạm + phím cứng, toast dùng chung; Relay Control đổi thân thẻ/`SELECT` → mở Relay Details (switch trên thẻ vẫn bật/tắt trực tiếp, hint `Schedule →` giữ nguyên). Bổ sung model `relay_safe_mask`, `safety_active`; engine `R_APP_Engine_RelayPulse`, `RelaySafeSet`, `SafetySet` và ghi `R_RELAY_SVC_SetMask()` theo diff kênh (không huỷ pulse kênh khác); runtime lệnh `RELAY_PULSE`, `RELAY_PULSE_DUR`, `RELAY_SAFE_SET`, `SAFETY_SET`, áp safe state trước restart/factory reset. Build `APP_DEMO_APP`: EXIT=0, 0 warning, **340.500 text / 240 data / 240.992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**. Safe state/preset/lịch/chương trình mới lưu RAM (Flash ở P6).
+> **Implemented next, Relay Details + pulse + safe state (20/12/2026):** added dynamic screen 16 `RELAY_DETAILS` built directly with LVGL in `r_ui_adapter.c` (`ui_rd_create`, `screens.c` untouched): EEZ-palette status bar/footer, 8 rows State / Mode / Controlled / Next action / Safe state / Pulse / Last action / Safe mode, touch + hardware-key navigation, shared toast; Relay Control card body/`SELECT` now opens Relay Details (card switches still toggle directly, hint `Schedule →` unchanged). Added model `relay_safe_mask`, `safety_active`; engine `R_APP_Engine_RelayPulse`, `RelaySafeSet`, `SafetySet` with diff-based `R_RELAY_SVC_SetMask()` writes (does not cancel other channels' pulses); runtime commands `RELAY_PULSE`, `RELAY_PULSE_DUR`, `RELAY_SAFE_SET`, `SAFETY_SET`, safe-state outputs before restart/factory reset. Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **340,500 text / 240 data / 240,992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**. Safe state/presets/schedules/programs still RAM-only (Flash in P6).
 
-> **Đã bổ sung lớp hiển thị qua service (21/12/2026):** thêm `R_DISPLAY_SVC_BlitRgb565()` (stream RGB565 big-endian cho framebuffer LVGL, không convert từng pixel) vào `r_display_service.h/.c`; `lvgl_port.c` chuyển sang chỉ dùng `R_DISPLAY_SVC_BlitRgb565()` + `R_DISPLAY_SVC_TouchProcess()` (bỏ include trực tiếp `r_ili9341.h`/`r_touch.h`); `r_app_runtime.c` bỏ include trực tiếp `r_rtc.h`/`r_husky.h` (chỉ dùng service header). Build `APP_DEMO_APP`: EXIT=0, 0 warning, **340.900 text / 240 data / 240.992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**.
+> **Display layer via service added (21/12/2026):** added `R_DISPLAY_SVC_BlitRgb565()` (big-endian RGB565 stream for the LVGL framebuffer, no per-pixel conversion) to `r_display_service.h/.c`; `lvgl_port.c` now uses only `R_DISPLAY_SVC_BlitRgb565()` + `R_DISPLAY_SVC_TouchProcess()` (no direct `r_ili9341.h`/`r_touch.h` includes); `r_app_runtime.c` dropped direct `r_rtc.h`/`r_husky.h` includes (service headers only). Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **340,900 text / 240 data / 240,992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**.
 
-> **Sửa lỗi review (22/12/2026):** `r_app_runtime.c` sửa chỉ số bảng tháng `runtime_weekday()` và xoá `s_rt.rtc_valid` khi lỗi đọc RTC; báo `Relay busy - retrying` khi `R_RELAY_SVC_SetMask()` bận; `r_app_engine.c` xử lý lịch qua đêm theo ngày bắt đầu/carry, quét ngày −1..+7 cho next action, thêm `s_apply_pending` retry mỗi tick; `r_relay_service.c` chặn pulse trùng (`FSP_ERR_IN_USE`); sửa comment `lvgl_port.h`. Build `APP_DEMO_APP`: EXIT=0, 0 warning, **341.200 text / 240 data / 240.992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**.
+> **Review fixes (22/12/2026):** `r_app_runtime.c` fixed the `runtime_weekday()` month-table index and clears `s_rt.rtc_valid` on RTC read failure; toasts `Relay busy - retrying` when `R_RELAY_SVC_SetMask()` is busy; `r_app_engine.c` handles overnight schedules by start day/carry, scans days −1..+7 for next action, adds `s_apply_pending` retry every tick; `r_relay_service.c` blocks duplicate pulses (`FSP_ERR_IN_USE`); fixed the `lvgl_port.h` comment. Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **341,200 text / 240 data / 240,992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**.
 
-> **Thêm AI Rule Engine điều khiển relay + màn TFT AI_RULES (22/12/2026):** `r_app_model.h` thêm `r_ai_rule_t[8]`, `ai_rule_active_mask`, `ai_rule_relay_mask`, `detect_count`, `detect_id_count[256]`; `r_app_engine.c` thêm `engine_evaluate_ai_rules()` (WHEN AI connected/target, IF match ID ANY/0/1..255 đủ `min_count`, THEN FOLLOW hoặc PULSE cạnh lên; RULE = program OR AI follow; seed ID1→R1 pulse 3 s, unknown→R2 follow) và `R_APP_Engine_AiRuleSetField()`; `r_app_runtime.c` cập nhật detection từ mỗi query HuskyLens (kể cả unknown ID 0), lệnh `R_APP_CMD_AI_RULE_SET`, clear detection khi offline/disable; `r_ui_adapter.c` thêm màn động thứ 17 **AI_RULES** (6 hàng dùng chung cho danh sách 8 rule và editor 6 field, touch + phím cứng, live MATCH, toast) mở từ AI_ACTIONS → `View AI-Relay Rules`; Relay Details hiển thị `Controlled: AI Rule` / `Next action: AI rule active`; AI Detail hiển thị rule đang match. Build `APP_DEMO_APP`: EXIT=0, 0 warning, **347.904 text / 240 data / 242.244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**. Rule/timer/counter vẫn lưu RAM (Flash ở P6).
+> **AI Rule Engine driving relays + TFT AI_RULES screen (22/12/2026):** `r_app_model.h` gained `r_ai_rule_t[8]`, `ai_rule_active_mask`, `ai_rule_relay_mask`, `detect_count`, `detect_id_count[256]`; `r_app_engine.c` gained `engine_evaluate_ai_rules()` (WHEN AI connected/target present, IF match ID ANY/0/1..255 reaches `min_count`, THEN FOLLOW or rising-edge PULSE; RULE = program OR AI follow; seeds ID1→R1 pulse 3 s, unknown→R2 follow) and `R_APP_Engine_AiRuleSetField()`; `r_app_runtime.c` updates detections from every HuskyLens query (including unknown ID 0), command `R_APP_CMD_AI_RULE_SET`, clears detections when offline/disabled; `r_ui_adapter.c` gained dynamic screen 17 **AI_RULES** (6 shared rows for the 8-rule list and the 6-field editor, touch + hardware keys, live MATCH, toast) opened from AI_ACTIONS → `View AI-Relay Rules`; Relay Details shows `Controlled: AI Rule` / `Next action: AI rule active`; AI Detail shows the matching rule. Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **347,904 text / 240 data / 242,244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**. Rules/timers/counters still RAM-only (Flash in P6).
 
-> **Tối ưu mượt UI (22/12/2026):** `lvgl_port.c` dùng SysTick 1 ms (ISR `SysTick_Handler` chỉ build cho `APP_DEMO_APP`/`APP_DEMO_UI`) cấp tick LVGL thật; `lvgl_port_delay_ms()` chờ bằng `__WFI()` thay busy delay trong `r_demo_app.c`/`r_demo_ui.c`; `r_app_runtime.c` đo elapsed thật qua tick thay bước 5 ms cứng; flush có fast path zero-copy khi panel 320×240 trùng độ phân giải LVGL (bỏ qua scale buffer, bss giảm 13,4 KB), panel lớn dùng bảng map X thay chia trong vòng lặp; `R_ILI9341_WriteRawStream()` gửi trực tiếp byte RGB565 đã đúng wire-order cho panel 2 B/px; mở Relay Details/AI Rules bằng `lv_scr_load()` (bỏ fade 200 ms) để giảm full-screen redraw. SPI vẫn blocking theo chunk 512 B (DTC trong FSP chưa được gắn vào `g_spi_master_cfg`, cần cấu hình DTC + flush async/double-buffer khi có board thật để test). Build `APP_DEMO_APP`: EXIT=0, 0 warning, **361.964 text / 240 data / 229.244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**.
+> **UI smoothness (22/12/2026):** `lvgl_port.c` uses the 1 ms SysTick (the `SysTick_Handler` ISR is built only for `APP_DEMO_APP`/`APP_DEMO_UI`) to feed a real LVGL tick; `lvgl_port_delay_ms()` waits with `__WFI()` instead of busy delays in `r_demo_app.c`/`r_demo_ui.c`; `r_app_runtime.c` measures real elapsed time via tick instead of a hard 5 ms step; flush has a zero-copy fast path when the panel is 320×240 matching the LVGL resolution (skips the scale buffer, bss −13.4 KB), large panels use an X-map table instead of division in the loop; `R_ILI9341_WriteRawStream()` sends RGB565 bytes already in wire order for 2 B/px panels; Relay Details/AI Rules dynamic screens open via `lv_scr_load()` (no 200 ms fade) to cut full-screen redraws. SPI is still blocking in 512 B chunks (the FSP DTC is not yet attached to `g_spi_master_cfg`, needs DTC config + async/double-buffered flush with a real board to test). Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **361,964 text / 240 data / 229,244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**.
 
-> **Icon set RGB565 + khung async flush (22/12/2026):** thêm `src/applications/inc/r_ui_icons.h` + `src/applications/src/r_ui_icons.c` (14 icon 16×16/24×24, byte RGB565 big-endian đúng `LV_COLOR_16_SWAP=1`, chroma key 0x07E0); `r_ui_adapter.c` thêm `ui_overlay_icon()`/`ui_apply_icon_overlays()` phủ icon lên 15 nút home statusbar, 6 tile Main Menu (thay ký tự `?`) và statusbar động Relay Details/AI Rules (home + AI), hide label glyph cũ, không sửa `screens.c`. Thêm scaffold async: `R_ILI9341_WriteRawStreamAsync()` + `R_ILI9341_AsyncBusy()` (mặc định `R_ILI9341_ASYNC_ENABLE=0`), `R_DISPLAY_SVC_BlitRgb565Async()`, `lvgl_port.c` double-buffer + callback `lv_disp_flush_ready()` dưới `LVGL_PORT_ASYNC_FLUSH=0`; đã test compile cả hai macro=1 (EXIT=0, 0 warning) rồi trả về 0; khi bật async mà DTC chưa nối thì tự fallback blocking. Build mặc định `APP_DEMO_APP`: EXIT=0, 0 warning, **361.964 text / 240 data / 229.244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 text / 0 data / 7.280 bss**.
+> **RGB565 icon set + async flush scaffold (22/12/2026):** added `src/applications/inc/r_ui_icons.h` + `src/applications/src/r_ui_icons.c` (14 icons 16×16/24×24, RGB565 big-endian bytes matching `LV_COLOR_16_SWAP=1`, chroma key 0x07E0); `r_ui_adapter.c` gained `ui_overlay_icon()`/`ui_apply_icon_overlays()` overlaying icons on the 15 status-bar home buttons, the 6 Main Menu tiles (replacing `?`) and the dynamic Relay Details/AI Rules status bars (home + AI), hiding the old glyph labels, without editing `screens.c`. Async scaffold: `R_ILI9341_WriteRawStreamAsync()` + `R_ILI9341_AsyncBusy()` (default `R_ILI9341_ASYNC_ENABLE=0`), `R_DISPLAY_SVC_BlitRgb565Async()`, double-buffer + `lv_disp_flush_ready()` callback in `lvgl_port.c` under `LVGL_PORT_ASYNC_FLUSH=0`; both macros compile-tested at =1 (EXIT=0, 0 warnings) then returned to 0; enabling async without DTC falls back to blocking. Default build `APP_DEMO_APP`: EXIT=0, 0 warnings, **361,964 text / 240 data / 229,244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**.
 
-> **PLC rule mở rộng input/timer/counter (22/12/2026):** `r_app_model.h` thêm selector `R_APP_RULE_TARGET_INPUT_*` (X1..X12 ON/RISE/FALL/OFF), `TIMER` (1/2/5/10/30/60 s), `COUNTER` (đếm cạnh lên X) và snapshot `input_mask/input_rising/input_falling/input_ready`; `r_app_engine.c` thêm `engine_rule_condition()` + `s_rule_timer_phase`/`s_rule_counter`, timer chạy theo elapsed thật, counter phát event khi đủ `min_count`; `r_app_runtime.c` khởi tạo/poll `R_IOPIN_SVC` (optional, thiếu pin thì input rule inactive) và truyền elapsed vào `R_APP_Engine_Tick()`; `r_ui_adapter.c` mở rộng Target trong AI Rules (AI ID/ANY, X ON/RISE/FALL/OFF, Timer, Counter), giữ 6 field. Build `APP_DEMO_APP`: EXIT=0, 0 warning, **361.964 text / 240 data / 229.244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, giữ nguyên **14.684 / 0 / 7.280**. Flash/Web/OTA/WDT/PIN vẫn chưa làm do chưa có FSP flash/WDT stack, cần bổ sung trong FSP Configurator.
+> **PLC rule input/timer/counter extension (22/12/2026):** `r_app_model.h` gained the `R_APP_RULE_TARGET_INPUT_*` selectors (X1..X12 ON/RISE/FALL/OFF), `TIMER` (1/2/5/10/30/60 s), `COUNTER` (counts X rising edges) and snapshot `input_mask/input_rising/input_falling/input_ready`; `r_app_engine.c` gained `engine_rule_condition()` + `s_rule_timer_phase`/`s_rule_counter`, timers run on real elapsed time, counters emit an event at `min_count`; `r_app_runtime.c` initializes/polls `R_IOPIN_SVC` (optional, input rules inactive without pins) and passes elapsed into `R_APP_Engine_Tick()`; `r_ui_adapter.c` extended the Target in AI Rules (AI ID/ANY, X ON/RISE/FALL/OFF, Timer, Counter), keeping 6 fields. Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **361,964 text / 240 data / 229,244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 / 0 / 7,280**. Flash/Web/OTA/WDT/PIN still missing for lack of an FSP flash/WDT stack (to be added in the FSP Configurator).
 
-> **Fix clock/SPI cho màn 2.8" ILI9341 (22/12/2026):** `ra_gen/bsp_clock_cfg.h` + `configuration.xml` chuyển nguồn clock từ HOCO 20MHz sang **PLL 160MHz** (XTAL 20 ÷2 ×16): ICLK 160MHz, PCLKA 80MHz, PCLKB giữ 10MHz (div16) để UART/IIC/RTC baud tables không đổi, PCLKC 5MHz, PCLKD 20MHz, BCLK 10MHz, FCLK 5MHz; USB UCLK vẫn PLL2 240/5=48MHz. `ra_gen/hal_data.c` SPI0 `spck_div` đổi `spbr=1, brdv=0` → **20MHz** (fallback nếu panel lỗi: spbr=2 ≈13.3MHz hoặc spbr=4 ≈8MHz), `configuration.xml` bitrate 20MHz. `r_touch.c/.h` thêm delay bit-bang 1µs để XPT2046 không bị quá tốc độ khi CPU 160MHz. Lưu ý nếu mở FSP Configurator regenerate phải set lại clock source PLL ×16, các divider tương ứng và SPI 20MHz. Build `APP_DEMO_APP`: EXIT=0, 0 warning, **361.964 text / 240 data / 229.244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, **14.684 text / 0 data / 7.280 bss**. Cần test thật LCDTEST (phase ILI9341 đỏ) + APP_DEMO_APP + 4 góc touch.
+> **Clock/SPI fix for the 2.8" ILI9341 (22/12/2026):** `ra_gen/bsp_clock_cfg.h` + `configuration.xml` moved the clock source from HOCO 20 MHz to **PLL 160 MHz** (XTAL 20 ÷2 ×16): ICLK 160 MHz, PCLKA 80 MHz, PCLKB kept at 10 MHz (div16) so UART/IIC/RTC baud tables are unchanged, PCLKC 5 MHz, PCLKD 20 MHz, BCLK 10 MHz, FCLK 5 MHz; USB UCLK stays PLL2 240/5=48 MHz. `ra_gen/hal_data.c` SPI0 `spck_div` changed to `spbr=1, brdv=0` → **20 MHz** (fallback if the panel misbehaves: spbr=2 ≈13.3 MHz or spbr=4 ≈8 MHz), `configuration.xml` bitrate 20 MHz. `r_touch.c/.h` gained a 1 µs bit-bang delay so XPT2046 is not oversped at 160 MHz CPU. Note: if the FSP Configurator regenerates, set the PLL ×16 source, the matching dividers and SPI 20 MHz again. Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **361,964 text / 240 data / 229,244 bss**; `APP_DEMO_LCDTEST`: EXIT=0, **14,684 text / 0 data / 7,280 bss**. Real-board test still pending: LCDTEST (ILI9341-red phase) + APP_DEMO_APP + 4-corner touch.
 
-### Phase 2 - Điều hướng chạm + Home/Programs/AI/Status read-only (1.5–2 ngày)
+### Phase 2 - Touch navigation + Home/Programs/AI/Status read-only (1.5–2 days)
 
-Việc làm trong `r_ui_adapter.c`:
-1. Hàm đăng ký sự kiện:
+Work in `r_ui_adapter.c`:
+1. Event registration helper:
 ```c
 typedef enum { UI_CMD_GOTO_HOME, UI_CMD_GOTO_PROGRAMS, /* ... */ UI_CMD_BACK, UI_CMD_NEXT } ui_cmd_t;
 
 static void ui_click_cb(lv_event_t * e)
 {
     ui_cmd_t cmd = (ui_cmd_t)(uintptr_t)lv_event_get_user_data(e);
-    R_APP_Runtime_PostCommand(cmd, 0U);      /* không gọi service trực tiếp trong callback */
+    R_APP_Runtime_PostCommand(cmd, 0U);      /* never call services directly in callbacks */
 }
 
 static void ui_bind_click(lv_obj_t * obj, ui_cmd_t cmd)
@@ -357,35 +357,35 @@ static void ui_bind_click(lv_obj_t * obj, ui_cmd_t cmd)
     lv_obj_add_event_cb(obj, ui_click_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)cmd);
 }
 ```
-   - Tile: `m_tile_home`, `m_tile_program`, `m_tile_ai`, `m_tile_relay`, `m_tile_status`, `m_tile_user` → `loadScreen(...)`.
-   - Nút quay lại: `*_soft` (← Menu/List/...) của từng màn; `*_btn_home` → MAIN_MENU.
-   - Nút sang phải/OK: `*_hint` (Details →, Actions →, Schedule →, Connections →, Diag →) → màn kế tiếp.
-   - `*_pbadge` / trang: có thể map sang cùng `hint` để chuyển page.
-2. Danh sách chọn (Programs, AI, Relay cards, AI actions, Program actions, Settings): adapter giữ con trỏ `selected` theo từng màn; cập nhật style highlight (ví dụ `lv_obj_set_style_bg_color(item, lv_color_hex(SEL), 0)`, border) — cần lưu màu gốc để khôi phục; đơn giản hơn: đổi màu text/border của item đang chọn.
-3. Map nút vật lý: trong refresh/lệnh, đọc `btn_actions`: UP/DOWN đổi selection, SELECT = OK, BACK = soft, FRONT/HOME = `*_btn_home`.
-4. Refresh nội dung:
-   - Programs: 4 item (hoặc tối đa 4 hiển thị/trang), màu state; nếu `prog_count==0` đổi text item0_a/b thành "No program configured" / "Scan QR code to create a program on Web App" và ẩn item1..3 (`lv_obj_add_flag(item, LV_OBJ_FLAG_HIDDEN)`).
-   - Program detail: cập nhật động theo `prog_selected`; khi AI offline & chương trình dùng AI → state STOPPED, reason.
-   - AI modules/detail: trạng thái CONNECTED/OFFLINE + empty state.
-   - Status System/Network/Diag: đúng field NOTE (bổ sung dòng System, Signal, USB); Diagnostics tự chạy self-check khi mở màn hoặc khi bấm Run System Check: kiểm tra `R_*_SVC_IsReady()`, ghi `last_check_pass`.
-5. Chống double refresh: chỉ gọi `lv_label_set_text` khi khác; gọi refresh ngay sau khi đổi màn/command.
+   - Tiles: `m_tile_home`, `m_tile_program`, `m_tile_ai`, `m_tile_relay`, `m_tile_status`, `m_tile_user` → `loadScreen(...)`.
+   - Back buttons: `*_soft` (← Menu/List/...) of each screen; `*_btn_home` → MAIN_MENU.
+   - Right/OK buttons: `*_hint` (Details →, Actions →, Schedule →, Connections →, Diag →) → the next screen.
+   - `*_pbadge` / page: can map to the same `hint` to page.
+2. Selectable lists (Programs, AI, Relay cards, AI actions, Program actions, Settings): the adapter keeps a per-screen `selected` cursor; update highlight styles (e.g. `lv_obj_set_style_bg_color(item, lv_color_hex(SEL), 0)`, borders) — store original colors to restore; simpler: change the selected item's text/border color.
+3. Physical-key mapping: in refresh/commands read `btn_actions`: UP/DOWN change selection, SELECT = OK, BACK = soft, FRONT/HOME = `*_btn_home`.
+4. Content refresh:
+   - Programs: 4 items (or at most 4 shown per page), state colors; if `prog_count==0` set item0_a/b to "No program configured" / "Scan QR code to create a program on Web App" and hide item1..3 (`lv_obj_add_flag(item, LV_OBJ_FLAG_HIDDEN)`).
+   - Program detail: dynamic from `prog_selected`; when the AI is offline and the program uses AI → state STOPPED, reason.
+   - AI modules/detail: CONNECTED/OFFLINE states + empty state.
+   - Status System/Network/Diag: the exact NOTE fields (add the System, Signal, USB rows); Diagnostics runs its self-check when opened or when Run System Check is pressed: checks `R_*_SVC_IsReady()`, records `last_check_pass`.
+5. Anti double-refresh: call `lv_label_set_text` only on change; refresh immediately after a screen/command change.
 
-Tiêu chí: chạm được mọi tile/nút; Home/Programs/AI/Status hiển thị dữ liệu thật; rút/cắm camera & Wi-Fi đổi trạng thái trong ≤ 1 s; lỗi AI sinh warning + Diagnostics E201.
+Criteria: every tile/button is tappable; Home/Programs/AI/Status show real data; unplug/replug camera & Wi-Fi changes state within ≤ 1 s; an AI error raises a warning + Diagnostics E201.
 
-### Phase 3 - Relay Control thật + ưu tiên nguồn + Relay Details + Weekly Schedule (2–3 ngày)
+### Phase 3 - Real Relay Control + source priority + Relay Details + Weekly Schedule (2–3 days)
 
-1. **Arbitration trong `r_app_engine.c`** (dùng chung cho mọi nguồn):
+1. **Arbitration in `r_app_engine.c`** (shared by all sources):
 ```c
-/* Mỗi relay: yêu cầu theo từng nguồn; nguồn ưu tiên cao nhất thắng. */
+/* Per relay: request per source; the highest-priority source wins. */
 typedef struct { bool req[R_SRC_COUNT]; } relay_arb_t;
-/* Thứ tự: SAFETY > MANUAL > RULE > SCHEDULE */
+/* Order: SAFETY > MANUAL > RULE > SCHEDULE */
 static uint8_t relay_effective_mask(void);
 static void    relay_apply(uint8_t want_mask);   /* R_RELAY_SVC_SetMask(want, changed) */
 ```
-   - Khi lệnh manual từ UI (`CMD_RELAY_MANUAL(ch,on)`): đặt `req[MANUAL]` cho kênh đó (xóa khi chương trình/schedule muốn tiếp quản theo rule đã chốt), ghi `relay_src[ch]=MANUAL`, `last_action="Manual"`, cập nhật snapshot.
-   - Schedule/rule đặt `req[SCHEDULE]`/`req[RULE]`; safety (fault, stop khẩn, watchdog) đặt `req[SAFETY]=safe_mask` và thắng tất cả.
-   - `R_RELAY_SVC_PulseChannel()` cho relay pulse; theo dõi `pulsing_mask` từ `R_RELAY_SVC_Process`.
-2. **Relay Control**: gắn `LV_EVENT_VALUE_CHANGED` cho 8 switch:
+   - On a manual UI command (`CMD_RELAY_MANUAL(ch,on)`): set `req[MANUAL]` for that channel (cleared when a program/schedule takes over per the agreed rule), write `relay_src[ch]=MANUAL`, `last_action="Manual"`, update the snapshot.
+   - Schedule/rules set `req[SCHEDULE]`/`req[RULE]`; safety (fault, emergency stop, watchdog) sets `req[SAFETY]=safe_mask` and wins over everything.
+   - `R_RELAY_SVC_PulseChannel()` for relay pulses; track `pulsing_mask` from `R_RELAY_SVC_Process`.
+2. **Relay Control**: attach `LV_EVENT_VALUE_CHANGED` to the 8 switches:
 ```c
 static void ui_sw_cb(lv_event_t * e)
 {
@@ -395,124 +395,124 @@ static void ui_sw_cb(lv_event_t * e)
     R_APP_Runtime_PostCommand(UI_CMD_RELAY_MANUAL, (uint32_t)((ch << 1) | (on ? 1U : 0U)));
 }
 ```
-   Refresh đặt lại `LV_STATE_CHECKED` theo `relay_mask` (dùng `lv_obj_add_state/clear_state`; tránh vòng lặp sự kiện bằng cờ `s_updating`).
-3. **Cấu hình relay**: `relay_name[8]` mặc định lấy từ NOTE; lưu trong store để Web App sửa (phase 6).
-4. **RELAY_DETAILS (màn 16)**: thêm vào EEZ project (nếu có file `.eez`) rồi export lại; nếu chưa có, tạo màn động trong `r_ui_extra.c` (cùng kích thước 320×240, cùng style, đăng ký `loadScreen` không dùng được vì enum ScreensEnum cố định — thay bằng `lv_scr_load_anim(s_extra_relay_details, ...)` và adapter quản lý `active_screen` riêng; hoặc tạo overlay trên `objects.relay_schedule`). Nội dung theo bảng mục 3.
-5. **Weekly Schedule editor** (chỉ RAM trước, lưu Flash ở phase 6):
-   - Trạng thái edit trong adapter: `relay_idx` (‹ ›), `slot` (1..3), `field` (days / on_h / on_m / off_h / off_m / enabled).
-   - Touch: chạm `v0` đổi relay; `v1` đổi slot; `v2` 7 nút ngày (M T W T F S S) toggle; `v3` chọn ON/OFF rồi +/-; `v4` toggle; `soft` = lưu & quay lại Relay Control; `hint` = Relay Details.
-   - Engine mỗi 10 ms kiểm tra phút hiện tại (từ `R_RTC_SVC_GetDateTime`): nếu `enabled` + ngày khớp + giờ ON → đặt `req[SCHEDULE]` kênh ON, `last_action="Schedule -> R1 ON"`; giờ OFF → OFF; tính `next_action` cho màn Details.
-   - Weekly schedule chỉ được ghi khi RTC hợp lệ; nếu RTC invalid → trạng thái SCHEDULE không chạy + warning.
+   Refresh reapplies `LV_STATE_CHECKED` from `relay_mask` (use `lv_obj_add_state/clear_state`; avoid event loops with an `s_updating` flag).
+3. **Relay configuration**: `relay_name[8]` defaults from the NOTE; stored so the Web App can edit them (phase 6).
+4. **RELAY_DETAILS (screen 16)**: add it to the EEZ project (if an `.eez` file exists) and re-export; otherwise build a dynamic screen in `r_ui_extra.c` (same 320×240 size and style; `loadScreen` cannot be used because the ScreensEnum is fixed — use `lv_scr_load_anim(s_extra_relay_details, ...)` and let the adapter manage its own `active_screen`; or overlay it on `objects.relay_schedule`). Content per the §3 table.
+5. **Weekly Schedule editor** (RAM only first, Flash in phase 6):
+   - Edit state in the adapter: `relay_idx` (‹ ›), `slot` (1..3), `field` (days / on_h / on_m / off_h / off_m / enabled).
+   - Touch: tap `v0` changes relay; `v1` changes slot; `v2` 7 day buttons (M T W T F S S) toggle; `v3` picks ON/OFF then +/-; `v4` toggles; `soft` = save & back to Relay Control; `hint` = Relay Details.
+   - The engine checks the current minute every 10 ms (from `R_RTC_SVC_GetDateTime`): if `enabled` + day matches + ON time → set `req[SCHEDULE]` channel ON, `last_action="Schedule -> R1 ON"`; OFF time → OFF; compute `next_action` for the Details screen.
+   - Weekly schedules apply only with a valid RTC; invalid RTC → SCHEDULE never runs + warning.
 
-Tiêu chí: bật/tắt từng relay trên màn hình đóng/cắt đúng kênh; schedule ON/OFF đúng phút; manual thắng schedule; Stop/fault → về safe state; Relay Details hiển thị đúng nguồn + next action.
+Criteria: toggling each relay on screen drives the right channel; schedule ON/OFF fires on the right minute; manual beats schedule; Stop/fault → safe state; Relay Details shows the correct source + next action.
 
-### Phase 4 - Program + AI (2–3 ngày)
+### Phase 4 - Program + AI (2–3 days)
 
-1. **Program store + state** (`r_app_store.c`): 4 chương trình mẫu (Office Mode, Home Security, Night Mode, Machine Access) với state ban đầu như NOTE; lưu relay mask, schedule, AI flag, rule count.
-   - `PROGRAM_ACTIONS`: Start/Resume → `PGM_RUNNING`; Stop → `PGM_STOPPED` + relay về safe; Enable/Disable → toggle.
-   - Chương trình dùng AI mà AI offline → `PGM_STOPPED` + reason "AI connection lost" + warning E201 (giống NOTE p4, p13).
-2. **AI** (HuskyLens trước; chord module chuẩn `r_ai_info_t` để sau thêm OpenMV/khác theo NOTE p22):
-   - `R_HUSKY_SVC_Update(R_HUSKY_SVC_QUERY_ALL, &snap)` mỗi 200 ms trong runtime (không trong UI); map `result_count`, `last_status`, `active_algorithm` → snapshot; đọc `R_HUSKY_SVC_GetResult(i)` cho last result.
-   - `CMD_AI_TEST`: gọi update + hiển thị kết quả trên AI_DETAIL, **không** gửi lệnh relay (đúng NOTE: "Test Recognition không kích hoạt relay thật"). Có thể bật cờ `test_mode` để engine bỏ qua rule AI trong lúc test.
-   - `CMD_AI_VIEW_RULES`: mở overlay/list các rule AI–Relay (từ engine/store).
-   - `CMD_AI_RECONNECT`: gọi lại `R_HUSKY_SVC_Init()` (hoặc đóng/mở) — chạy có kiểm soát, không block lâu; ghi trạng thái CONNECTING → CONNECTED/OFFLINE.
-   - `CMD_AI_DISABLE`: đặt `enabled=false` → state NOT_CONFIGURED/disabled, không dùng trong rule.
-   - Chú ý: lần đầu `R_HUSKY_SVC_Init()` có thể block vài trăm ms → gọi sau khi UI đã lên (trong idle hoặc bước riêng), ghi warning nếu fail.
+1. **Program store + state** (`r_app_store.c`): 4 sample programs (Office Mode, Home Security, Night Mode, Machine Access) with NOTE initial states; store relay mask, schedule, AI flag, rule count.
+   - `PROGRAM_ACTIONS`: Start/Resume → `PGM_RUNNING`; Stop → `PGM_STOPPED` + relays to safe; Enable/Disable → toggle.
+   - An AI-using program with the AI offline → `PGM_STOPPED` + reason "AI connection lost" + warning E201 (as in NOTE p4, p13).
+2. **AI** (HuskyLens first; keep the `r_ai_info_t` module shape so OpenMV/others can be added later per NOTE p22):
+   - `R_HUSKY_SVC_Update(R_HUSKY_SVC_QUERY_ALL, &snap)` every 200 ms in the runtime (not in the UI); map `result_count`, `last_status`, `active_algorithm` → snapshot; read `R_HUSKY_SVC_GetResult(i)` for the last result.
+   - `CMD_AI_TEST`: call update + show results on AI_DETAIL, **never** send relay commands (per the NOTE: "Test Recognition does not drive real relays"). Optionally set a `test_mode` flag so the engine ignores AI rules while testing.
+   - `CMD_AI_VIEW_RULES`: open an overlay/list of the AI–Relay rules (from engine/store).
+   - `CMD_AI_RECONNECT`: re-call `R_HUSKY_SVC_Init()` (or close/open) — controlled, non-blocking; record CONNECTING → CONNECTED/OFFLINE.
+   - `CMD_AI_DISABLE`: set `enabled=false` → state NOT_CONFIGURED/disabled, excluded from rules.
+   - Note: the first `R_HUSKY_SVC_Init()` can block for a few hundred ms → call it after the UI is up (idle step), warn on failure.
 
-Tiêu chí: Start/Stop/Disable chương trình đổi trạng thái + relay thật; rút HuskyLens khi chương trình AI chạy → STOPPED + lý do + E201; Test Recognition không làm relay đổi; Reconnect khôi phục CONNECTED.
+Criteria: Start/Stop/Disable changes program state + real relays; unplugging HuskyLens while an AI program runs → STOPPED + reason + E201; Test Recognition never changes relays; Reconnect restores CONNECTED.
 
-### Phase 5 - Settings, QR động, Wi-Fi provisioning (2–3 ngày)
+### Phase 5 - Settings, dynamic QR, Wi-Fi provisioning (2–3 days)
 
-1. **Settings sub-screens** (màn động trong `r_ui_extra.c` hoặc bổ sung EEZ):
-   - `Date & Time`: hiển thị/set `r_rtc_datetime_t` qua `R_RTC_SVC_SetDateTime` (dùng nút +/- hoặc keypad đơn giản).
-   - `Device Name`: sửa chuỗi `SAR-000128` (lưu store).
-   - `Device Information`: firmware, FSP version, MCU UID (`R_SYS_SVC_GetInfo`), bộ nhớ, reset reason.
-   - `Display`: nếu HW cho phép (BL không nối GPIO → chỉnh được gì cần chốt; có thể chỉ hiển thị rotation/theme).
-   - `Language`: nếu giữ tiếng Anh thì chỉ hiển thị; nếu thêm tiếng Việt cần font mới.
+1. **Settings sub-screens** (dynamic screens in `r_ui_extra.c` or EEZ additions):
+   - `Date & Time`: show/set `r_rtc_datetime_t` via `R_RTC_SVC_SetDateTime` (+/- buttons or a simple keypad).
+   - `Device Name`: edit the `SAR-000128` string (stored).
+   - `Device Information`: firmware, FSP version, MCU UID (`R_SYS_SVC_GetInfo`), memory, reset reason.
+   - `Display`: if HW allows (BL not wired to a GPIO → decide what is adjustable; possibly rotation/theme display only).
+   - `Language`: display-only if English is kept; a Vietnamese addition needs a new font.
    - `Firmware Update` / `OTA`: phase 7.
-   - `Restart Device`: dialog xác nhận → `R_SYS_SVC_SoftReset()` (đăng ký pre-reset callback để relay về safe).
-   - `Factory Reset`: xoá store + nạp mặc định + reset.
-2. **QR động**: bật `LV_USE_QRCODE 1` trong `lv_conf.h` (hoặc vẽ QR bằng canvas) + dùng URL dạng `http://<ip>/studio?pin=<6 số>`; sinh PIN ngẫu nhiên (RNG từ UID/tick), hết hạn 2–5 phút, đếm ngược trên màn; hết hạn tự sinh mã mới; QR_SCREEN refresh mỗi giây.
-3. **Wi-Fi**: dùng `R_CJM410_SVC_StartSoftApTcpServer()`/`ConnectStation()`; trạng thái AP (SSID/pass) hiển thị ở Network/QR; đọc RSSI/IP qua AT (cần bổ sung hàm lấy IP/RSSI trong `r_cjm410` nếu chưa có); cập nhật `wifi_state`, `wifi_rssi_dbm`, `ip` mỗi 1–2 s (không block vòng lặp UI).
+   - `Restart Device`: confirm dialog → `R_SYS_SVC_SoftReset()` (register a pre-reset callback so relays reach safe state).
+   - `Factory Reset`: clear the store + load defaults + reset.
+2. **Dynamic QR**: enable `LV_USE_QRCODE 1` in `lv_conf.h` (or draw QR via canvas) + use a URL like `http://<ip>/studio?pin=<6 digits>`; generate a random PIN (RNG from UID/tick), 2–5 min expiry, on-screen countdown; auto-generate a new code on expiry; refresh QR_SCREEN every second.
+3. **Wi-Fi**: use `R_CJM410_SVC_StartSoftApTcpServer()`/`ConnectStation()`; AP state (SSID/pass) shown on Network/QR; read RSSI/IP via AT (add IP/RSSI getters in `r_cjm410` if missing); update `wifi_state`, `wifi_rssi_dbm`, `ip` every 1–2 s (never block the UI loop).
 
-Tiêu chí: đổi giờ RTC từ UI → đồng hồ đổi; Restart hoạt động; QR quét ra đúng IP + PIN; PIN hết hạn sinh mã mới; Wi-Fi AP/STA lên và hiển thị đúng ở Connections.
+Criteria: changing the RTC time from the UI changes the clock; Restart works; scanning the QR yields the right IP + PIN; an expired PIN regenerates; Wi-Fi AP/STA comes up and shows correctly in Connections.
 
-### Phase 6 - Web Studio + Rule Engine + Upload an toàn + Lưu Flash (5–8 ngày)
+### Phase 6 - Web Studio + Rule Engine + safe upload + Flash storage (5–8 days)
 
-Phần lớn nhất; tách firmware và web:
-1. **Firmware `r_app_engine.c`** - Rule Engine WHEN–IF–THEN:
-   - Block model: Trigger (Digital Input thay đổi, AI event, AI count, Timer/Schedule, Boot, AI error/lost), Condition (Input ON/OFF, >, <, =, Confidence ≥ ngưỡng, time/day, Relay ON/OFF, AI Ready/Offline, AND/OR/NOT), Action (Relay ON/OFF, Relay Pulse, Relay ON sau trễ, Stop program, Switch program, Log event/warning, Reset counter).
-   - Chuẩn kết quả AI: `{module_id, event, class, count, confidence, status, error, timestamp}`.
-   - Giới hạn: 20 chương trình, 20 block/chương trình, timer/counter biên, pulse min/max (ví dụ 50 ms–60 s), safe state từng relay.
-   - Vòng quét 10 ms: đọc input (IOPIN khi có pin), AI event, timer/counter → evaluate → ghi `req[RULE]` → arbitration → relay.
-2. **Web API** (`r_app_web.c`): HTTP/WebSocket nội bộ chạy trên kết nối TCP của CJM410 (AT socket) hoặc chế độ AP; endpoints đề xuất:
-   - `POST /api/login` (PIN tạm) → token; `GET /api/status`; `GET /api/config`; `POST /api/config/validate`; `POST /api/config/upload`; `POST /api/simulate`; `GET /api/monitor` (poll/WS); `POST /api/relay/{n}`; `GET /api/errors`.
-   - Upload an toàn: nhận JSON → validate (schema + giới hạn + tham chiếu relay/AI hợp lệ) → lưu bản cũ (backup) → ghi bản mới vào Flash → verify (đọc lại + CRC) → chạy thử → nếu lỗi tự khôi phục bản cũ + báo lỗi; chỉ báo "Program running" khi kiểm tra thành công.
-3. **Lưu trữ**: thêm FSP Data Flash (8 KB) hoặc sector code flash / QSPI ngoài — 20×20 block ước tính > 8 KB nên cần chốt vị trí lưu; format header (magic, version, length, CRC16) + JSON/binary nén; chỉ ghi khi dừng hoặc khi Upload.
-4. **Web Studio** (repo/thư mục riêng, HTML/JS thuần, không cloud): layout theo NOTE p23 — Project tree (Device, Device Configuration, Main Program, AI Modules, Digital Inputs, Relay Outputs, Weekly Schedule, Diagnostics), Block Library (Triggers/Conditions/Logic/Timer-Counter/Actions), Workspace kéo–thả & nối khối, Properties (Name, Description, Block Type, Configuration, Advanced, Diagnostics), Online Monitor (Status/Value/Details/Time), Error List, Toolbar (New/Open/Save/Validate/Simulate/Upload/Download/Undo/Redo/Run/Stop/Monitor). Lưu/mở file dự án; AP/STA; đăng nhập PIN tạm hết hạn 2–5 phút.
-5. **Tích hợp lên thiết bị**: UI TFT hiển thị danh sách chương trình/rule count/schedule do Web App nạp; trạng thái "Running/Ready/Stopped/Disabled/Error" đồng bộ.
+The biggest part; split firmware and web:
+1. **Firmware `r_app_engine.c`** - WHEN–IF–THEN Rule Engine:
+   - Block model: Trigger (Digital Input change, AI event, AI count, Timer/Schedule, Boot, AI error/lost), Condition (Input ON/OFF, >, <, =, Confidence ≥ threshold, time/day, Relay ON/OFF, AI Ready/Offline, AND/OR/NOT), Action (Relay ON/OFF, Relay Pulse, Relay ON after delay, Stop program, Switch program, Log event/warning, Reset counter).
+   - Standardized AI result: `{module_id, event, class, count, confidence, status, error, timestamp}`.
+   - Limits: 20 programs, 20 blocks/program, bounded timer/counter, pulse min/max (e.g. 50 ms–60 s), per-relay safe state.
+   - 10 ms scan cycle: read inputs (IOPIN when pins exist), AI events, timers/counters → evaluate → write `req[RULE]` → arbitration → relays.
+2. **Web API** (`r_app_web.c`): an internal HTTP/WebSocket server over the CJM410 TCP connection (AT sockets) or AP mode; proposed endpoints:
+   - `POST /api/login` (temporary PIN) → token; `GET /api/status`; `GET /api/config`; `POST /api/config/validate`; `POST /api/config/upload`; `POST /api/simulate`; `GET /api/monitor` (poll/WS); `POST /api/relay/{n}`; `GET /api/errors`.
+   - Safe upload: receive JSON → validate (schema + limits + valid relay/AI references) → save the old copy (backup) → write the new copy to Flash → verify (read back + CRC) → trial-run → on failure auto-restore the old copy + report the error; only report "Program running" after a successful check.
+3. **Storage**: add FSP Data Flash (8 KB) or a code-flash sector / external QSPI — 20×20 blocks exceed 8 KB, so the location must be decided; header format (magic, version, length, CRC16) + JSON/compressed binary; write only when stopped or on Upload.
+4. **Web Studio** (separate repo/folder, plain HTML/JS, no cloud): layout per NOTE p23 — Project tree (Device, Device Configuration, Main Program, AI Modules, Digital Inputs, Relay Outputs, Weekly Schedule, Diagnostics), Block Library (Triggers/Conditions/Logic/Timer-Counter/Actions), drag-and-drop workspace & block wiring, Properties (Name, Description, Block Type, Configuration, Advanced, Diagnostics), Online Monitor (Status/Value/Details/Time), Error List, Toolbar (New/Open/Save/Validate/Simulate/Upload/Download/Undo/Redo/Run/Stop/Monitor). Project save/open files; AP/STA; temporary-PIN login expiring in 2–5 min.
+5. **Device integration**: the TFT UI shows the program/rule-count/schedule list loaded by the Web App; "Running/Ready/Stopped/Disabled/Error" states stay in sync.
 
-Tiêu chí: Studio tạo 1 chương trình WHEN–IF–THEN (ví dụ NOTE p19: WHEN AI detects Product Defect / IF Confidence ≥ 90% AND Input 1 = ON / THEN Relay 3 ON 500 ms), Validate → Simulate → Upload → chạy thật → rút nguồn vẫn còn cấu hình; upload bản lỗi bị từ chối và giữ bản cũ.
+Criteria: Studio creates a WHEN–IF–THEN program (e.g. NOTE p19: WHEN AI detects Product Defect / IF Confidence ≥ 90% AND Input 1 = ON / THEN Relay 3 ON 500 ms), Validate → Simulate → Upload → runs for real → power-cycle keeps the configuration; an invalid upload is rejected and the old copy kept.
 
-### Phase 7 - Chẩn đoán, watchdog, OTA, bảo mật, dọn dẹp (3–5 ngày)
+### Phase 7 - Diagnostics, watchdog, OTA, security, cleanup (3–5 days)
 
-- WDT: thêm instance WDT trong FSP Configurator (hiện `hal_data.h` chưa có `g_wdt*`), refresh khi vòng quét kịp; timeout → reset → relay về safe.
-- Error log ring buffer (E201 AI lost, step/rule timeout, UART/I2C/SPI lỗi, upload fail) + màn Diagnostics đầy đủ.
-- OTA: cập nhật firmware qua Web App/Wi-Fi, xác thực ảnh (chữ ký/hash), ghi vùng đối ứng/backup, rollback nếu boot lỗi; hiển thị tiến độ/Reset ở Settings.
-- Bảo mật: PIN ngẫu nhiên hết hạn, token phiên, giới hạn đăng nhập sai, đổi mật khẩu AP; thay VID USB `0x045B` bằng VID riêng.
-- Dọn: trim font LVGL, gộp label refresh, kiểm tra RAM/Flash, sửa bridge service (nếu cần 2 cổng USB), calibration touch (OPEN-009), RGB/BGR (MADCTL bit 0x08 — TEST-HW-002).
-- Roadmap NOTE: Prototype (Wi-Fi + Web cơ bản + 8 relay) → Alpha (WHEN-IF-THEN, Timer/Counter, AI Event) → Beta (Upload/Monitor/Simulation/lưu dự án/phục hồi) → Pilot (HuskyLens/OpenMV thực tế) → Commercial (bảo mật, OTA).
+- WDT: add a WDT instance in the FSP Configurator (currently no `g_wdt*` in `hal_data.h`), refresh when the scan cycle is timely; timeout → reset → relays to safe.
+- Error log ring buffer (E201 AI lost, step/rule timeout, UART/I2C/SPI errors, upload failures) + a full Diagnostics screen.
+- OTA: firmware update over the Web App/Wi-Fi, image authentication (signature/hash), write to the alternate/backup area, rollback on boot failure; progress/Reset shown in Settings.
+- Security: expiring random PIN, session tokens, login attempt limits, AP password change; replace the USB VID `0x045B` with a private VID.
+- Cleanup: trim LVGL fonts, batch label refreshes, check RAM/Flash, fix the bridge service (if 2 USB ports are needed), touch calibration (OPEN-009), RGB/BGR (MADCTL bit 0x08 — TEST-HW-002).
+- NOTE roadmap: Prototype (Wi-Fi + basic Web + 8 relays) → Alpha (WHEN-IF-THEN, Timer/Counter, AI Event) → Beta (Upload/Monitor/Simulation/project save/recovery) → Pilot (real HuskyLens/OpenMV) → Commercial (security, OTA).
 
 ---
 
-## 5. Danh sách file dự kiến
+## 5. Expected file list
 
-| File | Loại | Nội dung |
+| File | Type | Content |
 |---|---|---|
-| `src/applications/inc/r_app_model.h` | Mới | Snapshot, enum, giới hạn (mục 2) |
-| `src/applications/inc/r_app_runtime.h`, `src/applications/src/r_app_runtime.c` | Mới | Init service, vòng lặp 5 ms, command queue, refresh 200 ms |
-| `src/applications/src/r_ui_adapter.c` (+ `.h`) | Mới | Bind `objects.*`, event callbacks, selection, màu/ẩn hiện, refresh |
-| `src/applications/src/r_ui_extra.c` (+ `.h`) | Mới | Relay Details, Settings sub-screens, dialog xác nhận, QR động |
-| `src/applications/src/r_app_store.c` (+ `.h`) | Mới | Cấu hình RAM + Flash + backup/rollback (phase 6) |
-| `src/applications/src/r_app_engine.c` (+ `.h`) | Mới | Arbitration, schedule, rule engine WHEN-IF-THEN |
-| `src/applications/src/r_app_web.c` (+ `.h`) | Mới | HTTP/WS API, auth PIN (phase 6) |
-| `src/applications/src/r_demo_app.c` | Mới | `R_DEMO_App_Run()` cho `APP_DEMO_APP` |
-| `src/applications/inc/r_app_config.h` | Sửa | Thêm `APP_DEMO_APP 12` (giữ nguyên `APP_DEMO_SELECT`) |
-| `src/applications/src/r_app_main.c`, `inc/r_demo.h` | Sửa | Nhánh demo mới |
-| `Debug/src/applications/src/subdir.mk` (hoặc `Debug/r_app.mk` + `Debug/makefile`) | Sửa | Thêm object mới; nhớ re-add nếu e2studio regenerate |
-| `src/third_party/lvgl/lv_conf.h` | Sửa | `LV_USE_QRCODE 1` (phase 5) |
-| `src/ui/core/**` | **Không sửa** trong giai đoạn đầu | Chỉ export lại EEZ nếu chủ động thêm màn (có file `.eez`) |
-| Web Studio (thư mục/repo riêng) | Mới | HTML/JS kéo–thả, upload/download, monitor (phase 6) |
+| `src/applications/inc/r_app_model.h` | New | Snapshot, enums, limits (§2) |
+| `src/applications/inc/r_app_runtime.h`, `src/applications/src/r_app_runtime.c` | New | Service init, 5 ms loop, command queue, 200 ms refresh |
+| `src/applications/src/r_ui_adapter.c` (+ `.h`) | New | Binds `objects.*`, event callbacks, selection, colors/visibility, refresh |
+| `src/applications/src/r_ui_extra.c` (+ `.h`) | New | Relay Details, Settings sub-screens, confirm dialogs, dynamic QR |
+| `src/applications/src/r_app_store.c` (+ `.h`) | New | RAM config + Flash + backup/rollback (phase 6) |
+| `src/applications/src/r_app_engine.c` (+ `.h`) | New | Arbitration, schedule, WHEN-IF-THEN rule engine |
+| `src/applications/src/r_app_web.c` (+ `.h`) | New | HTTP/WS API, PIN auth (phase 6) |
+| `src/applications/src/r_demo_app.c` | New | `R_DEMO_App_Run()` for `APP_DEMO_APP` |
+| `src/applications/inc/r_app_config.h` | Edit | Add `APP_DEMO_APP 12` (keep `APP_DEMO_SELECT`) |
+| `src/applications/src/r_app_main.c`, `inc/r_demo.h` | Edit | New demo branch |
+| `Debug/src/applications/src/subdir.mk` (or `Debug/r_app.mk` + `Debug/makefile`) | Edit | Add new objects; remember to re-add if e2studio regenerates |
+| `src/third_party/lvgl/lv_conf.h` | Edit | `LV_USE_QRCODE 1` (phase 5) |
+| `src/ui/core/**` | **Do not edit** in the early phases | Re-export from EEZ only when deliberately adding screens (needs the `.eez` file) |
+| Web Studio (separate folder/repo) | New | Drag-and-drop HTML/JS, upload/download, monitor (phase 6) |
 
-Quy ước build: thêm file `.c` mới nhớ thêm include path nếu tạo thư mục mới (hiện `src/applications/inc`, `src/ui/core/inc`, `src/third_party`, ... đã có trong subdir.mk). Build kiểm tra:
-`make -C "D:\workspace\spi_ek_ra6m5\spi_ek_ra6m5_ep\e2studio\Debug" -j8 all` (Debug bắt buộc có `-ffunction-sections`/`-fdata-sections`).
+Build convention: when adding a new `.c` file, remember the include paths (currently `src/applications/inc`, `src/ui/core/inc`, `src/third_party`, ... are already in subdir.mk). Check build:
+`make -C "D:\workspace\spi_ek_ra6m5\spi_ek_ra6m5_ep\e2studio\Debug" -j8 all` (Debug must have `-ffunction-sections`/`-fdata-sections`).
 
 ---
 
-## 6. Rủi ro / quyết định cần chốt trước khi code
+## 6. Risks / decisions to settle before coding
 
-| # | Vấn đề | Đề xuất |
+| # | Issue | Proposal |
 |---|---|---|
-| 1 | Không có file project EEZ (`.eez`) trong repo, chỉ có C export | Xin file `.eez` để bổ sung RELAY_DETAILS + Settings sub-screens; nếu không có thì làm màn động `r_ui_extra.c` (không sửa `screens.c`) |
-| 2 | Ngôn ngữ UI: NOTE mẫu tiếng Anh, người dùng tiếng Việt | Giữ tiếng Anh như mẫu trước (không cần font mới); nếu cần tiếng Việt → tạo font subset có dấu |
-| 3 | Màn hình đang trắng do lỗi D/C phần cứng | UI chỉ test được qua RTT/log cho đến khi sửa board hoặc thay màn 2.8" ILI9341 (xem ghi chú mua màn trước) |
-| 4 | Chưa có instance Flash/WDT trong FSP Configurator | Thêm Data Flash (8 KB) hoặc QSPI; cân nhắc dung lượng 20 chương trình×20 block; thêm WDT ở phase 7 |
-| 5 | Wi-Fi CJM410 là AT command, chưa có HTTP/WS server | Chốt mô hình Web App: server chạy trên MCU qua AT socket (poll) hay AP; kích thước HTML/JS lưu ở đâu (2 MB code flash / flash ngoài) |
-| 6 | Cảm ứng XPT2046 calibration (OPEN-009), RGB/BGR (TEST-HW-002) | Hiệu chỉnh trên bo sau khi màn hoạt động; kiểm tra màu đỏ/xanh |
-| 7 | `R_HUSKY_SVC_Init()`, Wi-Fi init có thể block | Gọi sau khi UI đã lên; dùng idle hook pump LVGL/USB/RS485 như backup cũ |
-| 8 | IOPIN 12 kênh chưa có pin trong FSP | Rule "Digital Input" tạm dùng 7 nút; mở IOPIN khi có schematic/pin |
-| 9 | RAM khi build UI: bss ~228 KB (LVGL 192 KB pool + 425 widget) | Ổn với 512 KB; khi thêm màn động theo dõi `LV_MEM_SIZE`; trim font cuối dự án |
-| 10 | Web App/rule engine khác mô hình `docs/PLC_DESIGN.md` cũ | Dùng tài liệu này làm baseline; giữ `PLC_DESIGN.md` như tài liệu lịch sử, cập nhật lại khi chốt phase 6 |
+| 1 | No EEZ project file (`.eez`) in the repo, only the C export | Get the `.eez` file to add RELAY_DETAILS + Settings sub-screens; without it, build dynamic screens in `r_ui_extra.c` (never edit `screens.c`) |
+| 2 | UI language: NOTE samples are English, users are Vietnamese | Keep English as sampled (no new font needed); Vietnamese would require a diacritic subset font |
+| 3 | Screen blank due to a HW D/C fault | UI testable only via RTT/log until the board is fixed or the 2.8" ILI9341 is replaced (see the display purchase note) |
+| 4 | No Flash/WDT instance in the FSP Configurator yet | Add Data Flash (8 KB) or QSPI; size for 20 programs×20 blocks; add WDT in phase 7 |
+| 5 | CJM410 Wi-Fi is AT-command based, no HTTP/WS server | Decide the Web App model: MCU server over AT sockets (polling) or AP; where the HTML/JS lives (2 MB code flash / external flash) |
+| 6 | XPT2046 touch calibration (OPEN-009), RGB/BGR (TEST-HW-002) | Calibrate on the board once the panel works; check red/blue colors |
+| 7 | `R_HUSKY_SVC_Init()`, Wi-Fi init can block | Call after the UI is up; use an idle hook pumping LVGL/USB/RS485 like the old backup |
+| 8 | 12-channel IOPIN has no FSP pins yet | "Digital Input" rules temporarily use the 7 buttons; enable IOPIN once schematic/pins exist |
+| 9 | RAM with the UI built: bss ~228 KB (LVGL 192 KB pool + 425 widgets) | Fine within 512 KB; watch `LV_MEM_SIZE` when adding dynamic screens; trim fonts at project end |
+| 10 | Web App/rule engine differs from the older `docs/PLC_DESIGN.md` model | Use this document as the baseline; keep `PLC_DESIGN.md` as a historical document, revisit at phase 6 |
 
 ---
 
-## 7. Thứ tự thực hiện đề xuất
+## 7. Recommended execution order
 
-1. **P0 → P1 → P2** liền mạch: có UI sống (đồng hồ, relay count, trạng thái AI/Wi-Fi, điều hướng chạm) — nhìn thấy kết quả ngay.
-2. **P3**: điều khiển relay thật + schedule + Relay Details (giá trị sử dụng cao nhất).
-3. **P4**: Program + AI (HuskyLens) — hoàn thiện nhóm màn Program/AI theo NOTE.
+1. **P0 → P1 → P2** seamlessly: a living UI (clock, relay count, AI/Wi-Fi states, touch navigation) — visible results immediately.
+2. **P3**: real relay control + schedule + Relay Details (highest user value).
+3. **P4**: Program + AI (HuskyLens) — complete the Program/AI screen group per the NOTE.
 4. **P5**: Settings + QR/PIN + Wi-Fi.
-5. **P6 → P7**: Web Studio + rule engine + Flash + OTA/WDT (khối lớn, nên tách sprint riêng, cần chốt các quyết định ở mục 6 trước).
+5. **P6 → P7**: Web Studio + rule engine + Flash + OTA/WDT (the big block; split into its own sprint, decide §6 items first).
 
 ## Implementation update 2026-12-22 - D1-UI-003 / D1-PLC-002
 
@@ -521,7 +521,7 @@ Quy ước build: thêm file `.c` mới nhớ thêm include path nếu tạo th�
 - AI/PLC Rules editor expanded to 21 scrolling fields (6-row window): Enabled, Target, Min/Preset, Compare, Compare val, Relay, Action, Pulse/Time, Retentive, AND X1-X12.
 - Settings list row 5 now opens Program/Storage instead of immediate Save Config; row 6 stays Load Config.
 - Model/engine changes: `r_ai_rule_t` adds `and_mask`, `compare_op`, `compare_value`, `retentive`; storage schema v2; `r_app_storage` validate updates; `r_app_engine` compare/AND/retentive evaluation.
-- Build frozen: APP 374.360/240/234.792; LCDTEST 14.588/0/7.296; selector `APP_DEMO_LCDTEST`.
+- Build frozen: APP 374,360/240/234,792; LCDTEST 14,588/0/7,296; selector `APP_DEMO_LCDTEST`.
 
 ### 2026-12-22 state machine + AI Rules list fix
 

@@ -5,9 +5,9 @@
 - Trace IDs: `D<batch>-<AREA>-<nnn>` used in source comments, `APP_PRINT("[D1]...")`, docs and commit notes.
 - Build gate for every batch: APP + LCDTEST EXIT=0, 0 warning; restore `APP_DEMO_SELECT=APP_DEMO_LCDTEST`; record sizes; update docs/context.
 
-> **Status snapshot (2026-12-23):** Đợt 1 + Đợt 2 **code C gaps closure DONE** (storage v3 split, non-blocking save, VBATT retentive, dirty markers, self-test, external + internal WDT, PLC rule editor, app state machine; 0 warnings; selector `APP_DEMO_LCDTEST`). Hardware rework + real-board tests still pending. Previously: Đợt 1 + Đợt 2 firmware/code **DONE** (including D1-PLC-002, D1-UI-003, split Program/Settings records schema v3, non-blocking save state machine, VBATT retentive persistence, dirty markers across UI, and on-target self-test; 0 warnings; selector `APP_DEMO_LCDTEST`). Đợt 2 is **NOT closed yet**: hardware rework (`BD37B34` -> `BD37B28/29`, DS1307 supply, 24 V/protection) + real-board tests in `docs/HARDWARE_BRINGUP_TEST_PLAN.md` remain unchecked. Đợt 3+ not started.
+> **Status snapshot (2026-12-23):** Batch 1 + Batch 2 **code C gaps closure DONE** (storage v3 split, non-blocking save, VBATT retentive, dirty markers, self-test, external + internal WDT, PLC rule editor, app state machine; 0 warnings; selector `APP_DEMO_LCDTEST`). Hardware rework + real-board tests still pending. Previously: Batch 1 + Batch 2 firmware/code **DONE** (including D1-PLC-002, D1-UI-003, split Program/Settings records schema v3, non-blocking save state machine, VBATT retentive persistence, dirty markers across UI, and on-target self-test; 0 warnings; selector `APP_DEMO_LCDTEST`). Batch 2 is **NOT closed yet**: hardware rework (`BD37B34` -> `BD37B28/29`, DS1307 supply, 24 V/protection) + real-board tests in `docs/HARDWARE_BRINGUP_TEST_PLAN.md` remain unchecked. Batch 3+ not started.
 
-## Đợt 1 - Application logic / storage layer / UI Save-Load / protocol parser (done; storage mock replaced in đợt 2)
+## Batch 1 - Application logic / storage layer / UI Save-Load / protocol parser (done; storage mock replaced in batch 2)
 
 Goal: complete non-blocking parts of Phase 2/3 without FSP Flash/WDT/DTC hardware stack.
 
@@ -25,7 +25,7 @@ Goal: complete non-blocking parts of Phase 2/3 without FSP Flash/WDT/DTC hardwar
 - [x] **D1-PROTO-003** `R_GENIE_Proto_FeedByte()` callback API ready for RS485/USB/Web bridge
 - [x] **D1-PLC-001** Existing PLC rule engine supports AI ID/ANY, X1-X12 ON/RISE/FALL/OFF, Timer 1-60 s, Counter edge (prior baseline)
 - [x] **D1-PLC-002** Full PLC rule extension: multi-input AND mask `and_mask` (X1-X12), compare `>` `<` `=` `>=` `<=` (`compare_op/value`), retentive timer/counter mode, 21-field scrolling rule editor; engine evaluated in `r_app_engine.c` (schema v2).
-- [x] **D1-PROTO-004** Wire parser to RS485/USB transport + command dispatcher for GENIE command codes — DONE 2026-12-24: response/error encoders in `r_genie_protocol.c`; new `r_app_genie.c/.h` dispatcher (MR/ST/RU/LR/LW/FR/FW/CR/CW/BR/BW/CL/FC/MW/PA) over RS485 19200 + USB raw tap (`R_USB_SVC` tap ring + `R_APP_Usb_ReadRaw`), runtime hooks in `r_app_runtime.c`, on-target self-test `R_APP_Genie_SelfTest`. RUN/secret guards enforced (`2`/`3`); ladder/FB/coil images + password are RAM-session state (documented in `GENIE_DESIGN_REFERENCE.md` §4). Hardware loopback with a GENIE host tool still pending. (Phase 3A/đợt 3)
+- [x] **D1-PROTO-004** Wire parser to RS485/USB transport + command dispatcher for GENIE command codes — DONE 2026-12-24: response/error encoders in `r_genie_protocol.c`; new `r_app_genie.c/.h` dispatcher (MR/ST/RU/LR/LW/FR/FW/CR/CW/BR/BW/CL/FC/MW/PA) over RS485 19200 + USB raw tap (`R_USB_SVC` tap ring + `R_APP_Usb_ReadRaw`), runtime hooks in `r_app_runtime.c`, on-target self-test `R_APP_Genie_SelfTest`. RUN/secret guards enforced (`2`/`3`); ladder/FB/coil images + password are RAM-session state (documented in `GENIE_DESIGN_REFERENCE.md` §4). Hardware loopback with a GENIE host tool still pending. (Phase 3A/batch 3)
 - [x] **D1-SM-006** Non-blocking storage save state machine (`R_APP_Storage_StartSave/Process`, ERASE→WRITE→VERIFY one 64-byte chunk per loop, runtime `storage_busy/next_target`).
 - [x] **D1-SM-007** Retentive timer/counter persistence in RA6M5 VBATT backup registers (`R_SYSTEM->VBTBKR`, magic/version/FNV checksum; throttled timer save 100 ms, immediate counter save).
 - [x] **D1-TEST-001** On-target pure-logic self-test (`r_app_selftest.c`) for CRC32, GENIE parser framing/checksum, storage blob validation, state machine transitions, rule compare/AND helpers; invoked from System Check.
@@ -36,14 +36,14 @@ Goal: complete non-blocking parts of Phase 2/3 without FSP Flash/WDT/DTC hardwar
 - [x] **D1-SM-003** Logic review fixes: removed unconditional hide loop in AI Rules list; reset rule timer/counter runtime state after `Load Config` (`R_APP_Engine_RuleRuntimeReset`); normalize invalid Save Config targets to ALL.
 - [x] **D1-UI-003** Dedicated dynamic Program/Storage screen (18th screen in `r_ui_adapter.c`): dirty markers `dirty_program` / `dirty_settings`, separate **Save Program**, **Save Settings**, Load Config, storage status; Settings row 5 opens this screen.
 
-Build evidence (đợt 1):
+Build evidence (batch 1):
 - `APP_DEMO_APP`: EXIT=0, 0 warning - text 365.248 / data 248 / bss 234.356
 - `APP_DEMO_LCDTEST`: EXIT=0, 0 warning - text 14.684 / data 0 / bss 7.280
 - Selector restored to `APP_DEMO_LCDTEST`.
 - Mock backend note: RAM only, lost on reset/power-off; not counted as real persistence.
 
 Build evidence (GENIE dispatcher + SPI0 DTC, 2026-12-24):
-- `APP_DEMO_APP`: EXIT=0, 0 warning - text 423.432 / data 5.088 / bss 253.892 (increase vs đợt 1: USB CDC stack + GENIE state now linked because the dispatcher really uses them; DTC vector table 108 B NOLOAD @ `0x20000000`; +524 B button-cursor final (Programs paging + Home shortcut cursor), +716 B Siemens light theme walk in adapter)
+- `APP_DEMO_APP`: EXIT=0, 0 warning - text 423.432 / data 5.088 / bss 253.892 (increase vs batch 1: USB CDC stack + GENIE state now linked because the dispatcher really uses them; DTC vector table 108 B NOLOAD @ `0x20000000`; +524 B button-cursor final (Programs paging + Home shortcut cursor), +716 B Siemens light theme walk in adapter)
 - `APP_DEMO_LCDTEST`: EXIT=0, 0 warning - text 15.880 / data 0 / bss 7.452
 - Selector restored to `APP_DEMO_LCDTEST`; current `Debug/spi_ek_ra6m5_ep.hex` is the LCDTEST build.
 
@@ -62,7 +62,7 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 - [ ] **D2-HW-009 / HW-REV-015/016** Add USB ESD arrays; verify USB-C CC resistors, CJM410 mode straps JP3/JP4, backlight PWM if brightness needed. *(Hardware pending.)*
 - [ ] **D2-HW-010 / HW-REV-017/018** Analog compare G1-G4 needs external ADC front-end; add hardware safety/E-stop relay for machinery safety. *(Hardware pending.)*
 
-## Đợt 2 - Phase 1 hardware closure + real storage backend
+## Batch 2 - Phase 1 hardware closure + real storage backend
 
 - [x] **D2-FSP-001** Add FSP 6.5.0 `r_flash_hp` stack (Data Flash only) + `g_flash0_ctrl/g_flash0_cfg`; kept PLL160/SPI20/touch config.
 - [x] **D2-STOR-001** Implement real Data Flash read/write/erase backend (`r_storage_flash.c/.h`), HOCO enable for FSP Flash HP v4 (clear `HOCOCR.HCSTP` with `PRCR.PRC0`/CGC protection disabled, else writes are ignored and open fails `HOCO not stable`), 64-byte chunked erase/write with external WDT kicks. Boot RTT confirmed `status=Flash ready - no config` after the protection fix.
@@ -75,7 +75,7 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 - [ ] **D2-TEST-001** Hardware test matrix per `docs/HARDWARE_BRINGUP_TEST_PLAN.md` (detailed sub-checklist below)
 - [x] **D2-DOC-001** Updated `HARDWARE_SCHEMATIC_REVIEW.md`, `PROGRAM_STORAGE_DESIGN.md`, `HARDWARE_BRINGUP_TEST_PLAN.md`, this checklist, context note. Board test report still pending hardware.
 
-### Đợt 2 hardware test sub-checklist (see `docs/HARDWARE_BRINGUP_TEST_PLAN.md`)
+### Batch 2 hardware test sub-checklist (see `docs/HARDWARE_BRINGUP_TEST_PLAN.md`)
 
 - [ ] **D2-TEST-001A** Pre-check: 3.3 V rail ~3.30 V; `RESET_MCU` high; U12 `BD37B34` -> `BD37B28/29` or verified; DS1307 supply fixed; 24 V current-limited power-up, 12 V/5 V/3.3 V rails; no short/overheat.
 - [ ] **D2-TEST-001B** LCDTEST: ILI9341 red clean, SPI 20 MHz stable, fallback `spbr=2/4` if needed, color/rotation/INVON/BGR on 2.8" panel.
@@ -87,9 +87,9 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 - [ ] **D2-TEST-001H** RTC IIC0 + CR2032; RS485 19200/DE; USB CDC; CJM410 AT + JP3/JP4; HuskyLens UART.
 - [ ] **D2-TEST-001I** Storage save slot A seq1; reset + power-cycle restore (`Boot config restored`); save slot B seq2; record 2536 bytes/40 blocks.
 - [ ] **D2-TEST-001J** Power-cut during save -> old slot active; corrupt active slot -> fallback; corrupt both/blank -> defaults + error; factory reset clears both.
-- [ ] **D2-TEST-001K** Save while relays pulsing/AI scanning -> timing OK, no WDT reset; collect RTT logs + rail/touch measurements; update checklist and mark đợt 2 closed.
+- [ ] **D2-TEST-001K** Save while relays pulsing/AI scanning -> timing OK, no WDT reset; collect RTT logs + rail/touch measurements; update checklist and mark batch 2 closed.
 
-## Đợt 3 - Phase 3 communication/API backend + Phase 4 Web UI
+## Batch 3 - Phase 3 communication/API backend + Phase 4 Web UI
 
 - [ ] **D3-WIFI-001** CJM410 SoftAP/STA state machine, credential storage, reconnect, IP/RSSI snapshot
 - [ ] **D3-HTTP-001** Lightweight HTTP server + JSON API (status/config/programs/rules/schedules/save/load/storage diagnostics)
@@ -99,7 +99,7 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 - [ ] **D3-WEB-002** Upload/download/backup/restore program config, validation errors, save status
 - [ ] **D3-TEST-001** API + browser test laptop/phone, reconnect, soak test, RAM/flash budget
 
-## Đợt 4 - Phase 5 IDE + OTA + Ladder/Program storage file
+## Batch 4 - Phase 5 IDE + OTA + Ladder/Program storage file
 
 - [ ] **D4-OTA-001** OTA bootloader/dual-bank or external flash staging + rollback + signed image
 - [ ] **D4-LADDER-001** Web ladder/FBD editor + compiler to GENIE-style compact bytecode + simulation/validate
@@ -107,7 +107,7 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 - [ ] **D4-PROG-001** Program storage file format + import/export + schema migration + factory defaults
 - [ ] **D4-TEST-001** Create/edit/upload ladder program runs on MCU; OTA updates/rolls back; recovery via USB/programmer
 
-## Đợt 5 - Phase 6/7 hybrid C + Assembly + IDE integration
+## Batch 5 - Phase 6/7 hybrid C + Assembly + IDE integration
 
 - [ ] **D5-ASM-001** Build pipeline mixed C + `.S` + per-module fallback macros; linker/map/symbol export
 - [ ] **D5-ASM-002** Hand-tuned critical asm: SysTick ISR, relay pulse/scan, SPI DMA flush, ladder VM dispatch (optional)
@@ -115,7 +115,7 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 - [ ] **D5-IDE-001** Web IDE/OTA/debug supports C / C+ASM / optional ASM manifest + symbol mapping + program storage
 - [ ] **D5-TEST-001** End-to-end ladder upload/monitor/OTA/program save-restore on hybrid target
 
-## Đợt 6 - Phase 8 product finalization
+## Batch 6 - Phase 8 product finalization
 
 - [ ] **D6-TEST-001** Soak/EMC/thermal/brownout/WDT/relay timing/touch endurance/SPI endurance
 - [ ] **D6-SEC-001** Secure credentials/PIN policy/signed OTA/debug lock/anti-rollback
@@ -125,10 +125,10 @@ See `docs/HARDWARE_SCHEMATIC_REVIEW.md` (HW-REV-001..020) and detailed bring-up/
 
 ## Progress log
 
-- 2026-12-22: đợt 1 implemented (storage mock A/B + runtime save/load + UI settings save/load status + GENIE parser skeleton + docs/checklist). Build gate passed (APP 365.248/248/234.356, LCDTEST 14.684/0/7.280).
+- 2026-12-22: batch 1 implemented (storage mock A/B + runtime save/load + UI settings save/load status + GENIE parser skeleton + docs/checklist). Build gate passed (APP 365.248/248/234.356, LCDTEST 14.684/0/7.280).
 
-- 2026-12-22 (đợt 2 code): added FSP r_flash_hp 6.5.0 (Data Flash), r_storage_flash backend, real A/B r_app_storage (2x4KB slots at 0x08000000/0x08001000, record 2536 bytes, boot restore/factory clear/readback CRC), external WDT r_wdt_ext (P206/P205, 50ms service, flash-safe kicks), custom-board pin config (X1-X12, WDT, IIC0 P400/P401), RTC transport IIC1->IIC0, X1/X3 swap fix. Build gate passed: APP 370.064/240/234.480; LCDTEST 14.588/0/7.296; selector LCDTEST. Hardware rework/test still pending for BD37B34->BD37B28/29, DS1307 supply, 24V/input/output protection, DTC, touch/LCD, flash power-cut test.
-- 2026-12-22 (test plan): created `docs/HARDWARE_BRINGUP_TEST_PLAN.md`; added detailed D2-TEST-001A..K sub-checklist; documented hardware pre-check, LCD/touch, WDT fault, I/O, peripherals, storage save/restore/power-cut/corrupt/factory-reset and acceptance criteria to close đợt 2. Status: đợt 2 firmware done, hardware test pending.
+- 2026-12-22 (batch 2 code): added FSP r_flash_hp 6.5.0 (Data Flash), r_storage_flash backend, real A/B r_app_storage (2x4KB slots at 0x08000000/0x08001000, record 2536 bytes, boot restore/factory clear/readback CRC), external WDT r_wdt_ext (P206/P205, 50ms service, flash-safe kicks), custom-board pin config (X1-X12, WDT, IIC0 P400/P401), RTC transport IIC1->IIC0, X1/X3 swap fix. Build gate passed: APP 370.064/240/234.480; LCDTEST 14.588/0/7.296; selector LCDTEST. Hardware rework/test still pending for BD37B34->BD37B28/29, DS1307 supply, 24V/input/output protection, DTC, touch/LCD, flash power-cut test.
+- 2026-12-22 (test plan): created `docs/HARDWARE_BRINGUP_TEST_PLAN.md`; added detailed D2-TEST-001A..K sub-checklist; documented hardware pre-check, LCD/touch, WDT fault, I/O, peripherals, storage save/restore/power-cut/corrupt/factory-reset and acceptance criteria to close batch 2. Status: batch 2 firmware done, hardware test pending.
 - 2026-12-22 (D1-PLC-002 + D1-UI-003): schema v2 rule fields (`and_mask`, `compare_op/value`, `retentive`), engine compare/AND/retentive timer-counter, 21-field scrolling PLC editor; dedicated Program/Storage dynamic screen with dirty markers + Save Program/Save Settings/Load Config/status; runtime dirty tracking and save-target flags. Build gate: APP 380.496/248/243.880; LCDTEST 14.588/0/7.296; selector LCDTEST. Hardware tests still pending.
 - 2026-12-22 (D1-SM + logic review): added central app state machine `r_app_state_machine.c/.h` (BOOT/INIT/RUN/SAFE/ERROR/RESET), wired runtime init/display-error/safety/reset, snapshot state fields; fixed AI Rules list rows hidden bug, reset rule timer/counter on Load Config, normalized Save Config target. Build: APP 380.496/248/243.880; LCDTEST 14.588/0/7.296; selector LCDTEST.
 - 2026-12-22 (gaps closure): split storage v3 Program/Settings independent A/B + semantic Save Program/Settings; non-blocking save state machine (one 64B chunk/loop) + runtime busy/next queue; retentive timer/counter persisted in VBATT backup registers; dirty markers on Programs/AI Rules/Relay Schedule/Relay Details/Settings; on-target self-test integrated in System Check. Build: APP 380.496/248/243.880; LCDTEST 14.588/0/7.296; selector LCDTEST. Hardware test/schematic rework still pending.

@@ -228,7 +228,7 @@ Statuses: Implemented (code/build verified), Pending-HW (requires board/test), P
 | Document | Purpose |
 |---|---|
 | `docs/IMPLEMENTATION_CHECKLIST.md` | master batch checklist D1..D6 + status snapshot + hardware test subitems |
-| `docs/HARDWARE_BRINGUP_TEST_PLAN.md` | detailed board bring-up/test cases to close đợt 2 |
+| `docs/HARDWARE_BRINGUP_TEST_PLAN.md` | detailed board bring-up/test cases to close batch 2 |
 | `docs/HARDWARE_SCHEMATIC_REVIEW.md` | schematic review findings + firmware closure status |
 | `docs/PROGRAM_STORAGE_DESIGN.md` | storage record/partition/schema v2 + implementation notes |
 | `docs/SMART_AI_RELAY_PRODUCT_PLAN.md` | product plan + implementation progress |

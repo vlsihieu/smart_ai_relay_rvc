@@ -164,7 +164,7 @@ Actions:
 - **Logical PLC controller**: yes - 12 opto-isolated 24 V digital inputs, 8 relay outputs, RTC, isolated RS485, Wi-Fi, TFT/touch/buttons, 512 KB RAM and 2 MB code flash are enough for ladder/function-block PLC, timers/counters, schedules, HMI, Web/API and storage (compact config).
 - **Industrial PLC product**: not yet - must fix reset/WDT/RTC issues, improve input/output protection and 24 V surge margin, add hardware safety/E-stop, analog front-end if required, external QSPI if large storage/OTA needed, and pass EMC/thermal/electrical safety validation.
 
-## 13. Firmware closure status after đợt 2 code changes (2026-12-22)
+## 13. Firmware closure status after batch 2 code changes (2026-12-22)
 
 Implemented on the firmware side (build verified, board test pending):
 - **HW-REV-001 / D2-HW-003**: Generated pin data (ra_gen/pin_data.c), sp_pin_cfg.h, hal_data.c, ector_data.c/h updated for Smart Relay v2:

@@ -1,7 +1,7 @@
 # Smart AI Relay - Program Storage Design (Phase 1/3/5)
 
 - Date: 2026-12-22
-- Status: application layer + real internal Data Flash backend implemented (2026-12-22, đợt 2); board power-cycle test still required.
+- Status: application layer + real internal Data Flash backend implemented (2026-12-22, batch 2); board power-cycle test still required.
 - Related: `docs/SMART_AI_RELAY_PRODUCT_PLAN.md` section 0.1, Phase 1/3/5/8.
 
 ## 1. Scope
@@ -128,4 +128,4 @@ Payload:
 - **Retentive persistence (`D1-SM-007`):** engine timer phase/counter arrays persist in RA6M5 VBATT backup registers (`R_SYSTEM->VBTBKR`, 52-byte struct with magic/version/FNV checksum). Counter changes and rule resets save immediately; retentive timer phase saves at 100 ms cadence; invalid magic/checksum falls back to zeros. Requires VBATT battery (CR2032 on board) to survive power-off.
 - **Dirty markers / UI (`D1-UI-004`):** `*`/UNSAVED indicators now on Programs list/detail, AI Rules list/editor, Relay Schedule, Relay Details (settings edits), Settings badge, and Program/Storage screen; Save Program clears only `dirty_program`, Save Settings only `dirty_settings`, Load clears both.
 - **Self-test (`D1-TEST-001`):** `r_app_selftest.c` tests CRC32 known vector, GENIE parser framing/checksum, storage Program/Settings validation, state machine transition table, rule compare/AND helpers; runs from Diagnostics System Check and logs `[D1][TEST]`.
-- **Remaining gaps:** GENIE dispatcher/transport + full ladder/program engine remain deferred (đợt 3/4); hardware rework and board tests remain per `HARDWARE_BRINGUP_TEST_PLAN.md`.
+- **Remaining gaps:** GENIE dispatcher/transport + full ladder/program engine remain deferred (batch 3/4); hardware rework and board tests remain per `HARDWARE_BRINGUP_TEST_PLAN.md`.
