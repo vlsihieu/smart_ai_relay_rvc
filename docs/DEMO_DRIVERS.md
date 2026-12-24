@@ -81,9 +81,9 @@ check the `_SEGGER_RTT` control block in `Debug\spi_ek_ra6m5_ep.map` and the add
   include/warning settings for LVGL/EEZ and adds the `r_demo_*.c` files to `Debug\src\applications\src\subdir.mk` itself.
 - Demo option macros live in `r_app_config.h`: `R_DEMO_IOPIN_FORCE_FALLBACK`,
   `R_DEMO_RTC_DEFAULT_*`, `R_DEMO_WIFI_AP_SSID`, `R_DEMO_WIFI_AP_PASSWORD`, `R_DEMO_WIFI_TCP_PORT`.
-- **LCD panel (default 2.8" ILI9341 320×240 per schematic `Smart_Relay_Display_v1.pdf`):** `r_ili9341.h` supports 3 controllers:
+- **LCD panel (default 2.8" ILI9341 320×240 per schematic `Smart_Relay_Display_v1.pdf`):** `r_ili9341.h` supports 6 controllers, selected by the `R_LCD_PANEL_SELECT` preset in `r_app_config.h` (`ILI9341_28` default, `ST7789_24`, `ILI9488_35`, `ST7796_35`, `ILI9486_35`, `HX8357D_35`):
   `R_LCD_CTRL_ILI9488` (480×320, RGB666 3 bytes/pixel), `R_LCD_CTRL_ST7796` (480×320, RGB565 2 bytes/pixel),
-  `R_LCD_CTRL_ILI9341` (320×240, RGB565, default). With `R_LCD_AUTO_DETECT=1`: after reset the driver reads the ID over SPI
+  `R_LCD_CTRL_ILI9341` (320×240, RGB565, default), plus `R_LCD_CTRL_ST7789` (240×320 RGB565), `R_LCD_CTRL_ILI9486` and `R_LCD_CTRL_HX8357D` (480×320 RGB565, macro-selected only). Unknown 3.2" module? Run `APP_DEMO_LCDTEST`: its probe cycles all 6 controllers (RED=ILI9341, GREEN=ST7789, BLUE=ST7796, YELLOW=ILI9488, MAGENTA=ILI9486, CYAN=HX8357) — the solid color identifies the panel, then set the matching preset. With `R_LCD_AUTO_DETECT=1`: after reset the driver reads the ID over SPI
   (`0xD3` + `0x04`) and picks the controller itself; if the ID cannot be read it uses `R_LCD_CONTROLLER` (default
   `R_LCD_CTRL_ILI9341` for the Smart Relay Display V1 board). The `display`/`ui` demo RTT logs print `LCD ID4` and `Auto-detected controller`.
   3.5" touch uses the temporary scale in `r_touch.h` (`R_TOUCH_X_OUTPUT_SCALE`, `R_TOUCH_Y_OUTPUT_SCALE`); needs

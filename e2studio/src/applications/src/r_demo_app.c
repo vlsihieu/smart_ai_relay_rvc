@@ -12,8 +12,29 @@
 #include <stdint.h>
 #include "r_demo.h"
 #include "r_app_runtime.h"
+#include "r_app_config.h"
+#include "r_ili9341.h"
 #include "lvgl_port.h"
 #include "common_utils.h"
+
+static char const * demo_app_panel_name(uint8_t controller)
+{
+    switch (controller)
+    {
+        case R_LCD_CTRL_ILI9488:
+            return "ILI9488 480x320 RGB666";
+        case R_LCD_CTRL_ST7796:
+            return "ST7796 480x320 RGB565";
+        case R_LCD_CTRL_ST7789:
+            return "ST7789 240x320 RGB565";
+        case R_LCD_CTRL_ILI9486:
+            return "ILI9486 480x320 RGB565";
+        case R_LCD_CTRL_HX8357D:
+            return "HX8357D 480x320 RGB565";
+        default:
+            return "ILI9341 320x240 RGB565";
+    }
+}
 
 static void demo_app_halt(void)
 {
@@ -32,6 +53,12 @@ void R_DEMO_App_Run(void)
     }
 
     APP_PRINT("[APP] Smart AI Relay application running: 5 ms cooperative loop\r\n");
+    APP_PRINT("[APP] TFT panel: %s (%ux%u, R_LCD_PANEL_SELECT=%u, detected ctrl=%u)\r\n",
+              demo_app_panel_name(R_ILI9341_GetController()),
+              (unsigned int) R_ILI9341_GetWidth(),
+              (unsigned int) R_ILI9341_GetHeight(),
+              (unsigned int) R_LCD_PANEL_SELECT,
+              (unsigned int) R_ILI9341_GetController());
 
     for (;;)
     {

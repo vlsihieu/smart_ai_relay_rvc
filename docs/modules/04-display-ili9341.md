@@ -128,3 +128,17 @@ byte-swapped RGB565 block without per-pixel conversion; it is the fast path used
   back to the compiled legacy transform when the record is absent/invalid. Real-board 4-corner accuracy and
   save/reboot load still require TEST-HW-003 confirmation.
 - TEST-HW-002: verify RGB vs BGR bit (`0x08` in MADCTL) with pure red/green fills.
+
+## 9. Multi-panel support (2026-12-24)
+
+The driver (`src/drivers/ili9341/r_ili9341.c`, family driver despite the name) supports six controllers:
+ILI9341 (2.8" 320x240), ST7789 (2.4" 240x320 portrait-native), ILI9488 (3.5" 480x320 RGB666),
+ST7796/ILI9486/HX8357D (3.5" 480x320 RGB565). Selection is build-time via `R_LCD_PANEL_SELECT` in
+`r_app_config.h` (mapped 1:1 to `R_LCD_CTRL_*`); `R_LCD_AUTO_DETECT=1` additionally refines
+ILI9341/ILI9488/ST7796 from ID reads, while ST7789/ILI9486/HX8357D are macro-selected only (their ID
+registers are unreliable/shared). Compile-time `R_ILI9341_SCREEN_WIDTH/HEIGHT` follow the preset
+(ST7789 uses the same 320x240 landscape logical frame via MADCTL rotation), so the display service and
+LVGL port scale correctly per panel. To identify an unknown 3.2" module, flash `APP_DEMO_LCDTEST`: the
+probe cycles all six controllers as solid colors (RED/GREEN/BLUE/YELLOW/MAGENTA/CYAN). The APP boot log
+prints the detected controller, size and preset. New-controller init sequences are best-effort from public
+references (TFT_eSPI-class) and need per-panel HW confirmation (TEST-HW-002 also covers RGB/BGR).

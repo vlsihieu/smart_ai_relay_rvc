@@ -55,6 +55,24 @@ extern "C" {
 #define APP_INPUT_TOUCH_ENABLED    (APP_INPUT_MODE_SELECT != APP_INPUT_MODE_BUTTONS)
 
 /* ===================================================================================================================
+ * TFT panel selection (driver: src/drivers/ili9341/r_ili9341.h, consumed via R_LCD_CONTROLLER).
+ * Pick the preset matching YOUR module; the driver auto-detect (R_LCD_AUTO_DETECT=1) can still refine
+ * ILI9341/ILI9488/ST7796 from the ID registers, ST7789/ILI9486/HX8357D are selected by this macro only.
+ * Unknown 3.2" module? Flash APP_DEMO_LCDTEST first: its probe cycles all 6 controllers (solid color =
+ * match: RED ILI9341, GREEN ST7789, BLUE ST7796, YELLOW ILI9488, MAGENTA ILI9486, CYAN HX8357), then set
+ * the matching preset here. Values map 1:1 to R_LCD_CTRL_* in the driver.
+ * =================================================================================================================== */
+#define R_LCD_PANEL_ILI9341_28     (0U)  /**< 2.8" 320x240 RGB565 (default Smart Relay board) */
+#define R_LCD_PANEL_ST7789_24      (1U)  /**< 2.4"/2.0" 240x320 RGB565 (ST7789) */
+#define R_LCD_PANEL_ILI9488_35     (2U)  /**< 3.5" 480x320 RGB666 (ILI9488) */
+#define R_LCD_PANEL_ST7796_35      (3U)  /**< 3.5" 480x320 RGB565 (ST7796S) */
+#define R_LCD_PANEL_ILI9486_35     (4U)  /**< 3.5" 480x320 RGB565 (ILI9486) */
+#define R_LCD_PANEL_HX8357D_35     (5U)  /**< 3.5" 480x320 RGB565 (HX8357D) */
+
+/* >>> EDIT THIS ONE LINE TO PICK YOUR TFT PANEL <<< */
+#define R_LCD_PANEL_SELECT         R_LCD_PANEL_ILI9341_28
+
+/* ===================================================================================================================
  * Per-demo options
  * =================================================================================================================== */
 

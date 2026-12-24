@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include "hal_data.h"
 #include "bsp_pin_cfg.h"
+#include "r_app_config.h" /* R_LCD_PANEL_SELECT: single user-facing panel preset (see r_app_config.h). */
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,20 +43,45 @@ extern "C" {
  *   R_LCD_CTRL_ILI9341 = 2.4"/2.8" 320x240, 16-bit RGB565 (2 bytes/pixel)
  *   R_LCD_CTRL_ILI9488 = 3.5" 480x320, 18-bit RGB666 over SPI (3 bytes/pixel)
  *   R_LCD_CTRL_ST7796  = 3.5" 480x320, 16-bit RGB565 (2 bytes/pixel)
+ *   R_LCD_CTRL_ST7789  = 2.0"/2.4" 240x320 native portrait, RGB565 (macro-selected only, ID unreliable)
+ *   R_LCD_CTRL_ILI9486 = 3.5" 480x320, RGB565 (macro-selected only)
+ *   R_LCD_CTRL_HX8357D = 3.5" 480x320, RGB565 (macro-selected only)
+ *
+ * Default controller comes from R_LCD_PANEL_SELECT in r_app_config.h (values map 1:1 to the presets
+ * below); define R_LCD_CONTROLLER before including this header to override everything.
  */
 #define R_LCD_CTRL_ILI9341          (0U)
 #define R_LCD_CTRL_ILI9488          (1U)
 #define R_LCD_CTRL_ST7796           (2U)
+#define R_LCD_CTRL_ST7789           (3U)
+#define R_LCD_CTRL_ILI9486          (4U)
+#define R_LCD_CTRL_HX8357D          (5U)
 
 #ifndef R_LCD_CONTROLLER
+#if (R_LCD_PANEL_ST7789_24 == R_LCD_PANEL_SELECT)
+#define R_LCD_CONTROLLER            R_LCD_CTRL_ST7789
+#elif (R_LCD_PANEL_ILI9488_35 == R_LCD_PANEL_SELECT)
+#define R_LCD_CONTROLLER            R_LCD_CTRL_ILI9488
+#elif (R_LCD_PANEL_ST7796_35 == R_LCD_PANEL_SELECT)
+#define R_LCD_CONTROLLER            R_LCD_CTRL_ST7796
+#elif (R_LCD_PANEL_ILI9486_35 == R_LCD_PANEL_SELECT)
+#define R_LCD_CONTROLLER            R_LCD_CTRL_ILI9486
+#elif (R_LCD_PANEL_HX8357D_35 == R_LCD_PANEL_SELECT)
+#define R_LCD_CONTROLLER            R_LCD_CTRL_HX8357D
+#else
 #define R_LCD_CONTROLLER            R_LCD_CTRL_ILI9341
+#endif
 #endif
 
 #ifndef R_LCD_AUTO_DETECT
 #define R_LCD_AUTO_DETECT           (1U)
 #endif
 
-#if (R_LCD_CTRL_ILI9341 == R_LCD_CONTROLLER)
+/* Logical landscape dimensions: ST7789 is stored portrait-native (240x320) but rotated by MADCTL to the
+ * same 320x240 landscape frame the UI renders, exactly like the ILI9341 handling. Auto-detect across size
+ * families (e.g. macro ILI9341_28 on a 480x320 panel) cannot resize these compile-time dims - set
+ * R_LCD_PANEL_SELECT to the real panel. */
+#if (R_LCD_CTRL_ILI9341 == R_LCD_CONTROLLER) || (R_LCD_CTRL_ST7789 == R_LCD_CONTROLLER)
 #define R_ILI9341_SCREEN_WIDTH      (320U)
 #define R_ILI9341_SCREEN_HEIGHT     (240U)
 #else

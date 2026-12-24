@@ -626,6 +626,23 @@ fsp_err_t R_ILI9341_Init(void)
     static const uint8_t st7796_dis_i[]  = { 0x3CU };
     static const uint8_t st7796_dis_ii[] = { 0x69U };
 
+    /* ST7789 240x320 RGB565 (TFT_eSPI reference values; portrait-native, rotated to landscape by MADCTL). */
+    static const uint8_t st7789_porctrl[] = { 0x0CU, 0x0CU, 0x00U, 0x33U, 0x33U };
+    static const uint8_t st7789_gctrl[]   = { 0x35U };
+    static const uint8_t st7789_vcom[]    = { 0x2BU };
+    static const uint8_t st7789_lcm[]     = { 0x2CU };
+    static const uint8_t st7789_vdv[]     = { 0x01U };
+    static const uint8_t st7789_vrhs[]    = { 0x12U };
+    static const uint8_t st7789_vdvscl[]  = { 0x20U };
+    static const uint8_t st7789_frctrl2[] = { 0x0FU };
+    static const uint8_t st7789_pwctrl1[] = { 0xA4U, 0xA1U };
+
+    /* HX8357D 480x320 RGB565 (TFT_eSPI reference power/gamma sequence). */
+    static const uint8_t hx8357_setosc[]  = { 0x01U, 0x2BU, 0x65U, 0x65U };
+    static const uint8_t hx8357_setpwr2[] = { 0x64U, 0x03U, 0x12U, 0x81U };
+    static const uint8_t hx8357_setprev[] = { 0x85U, 0x00U, 0x78U };
+    static const uint8_t hx8357_setpwr4[] = { 0x00U, 0x00U };
+
     /* ILI9341 2.4"/2.8" 320x240 (16-bit RGB565). */
     static const uint8_t pwr_a[]   = { 0x39U, 0x2CU, 0x00U, 0x34U, 0x02U };
     static const uint8_t pwr_b[]   = { 0x00U, 0xC1U, 0x30U };
@@ -724,6 +741,109 @@ fsp_err_t R_ILI9341_Init(void)
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF0U, st7796_dis_i, 1U)))   { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF0U, st7796_dis_ii, 1U)))  { return err; }
         R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
+    }
+
+    if (R_LCD_CTRL_ST7789 == g_r_lcd_controller)
+    {
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_MADCTL, madctl_48, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_PIXFMT, st7796_pixfmt, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB2U, st7789_porctrl, (uint32_t) sizeof(st7789_porctrl)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB7U, st7789_gctrl, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xBBU, st7789_vcom, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC0U, st7789_lcm, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC2U, st7789_vdv, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC3U, st7789_vrhs, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC4U, st7789_vdvscl, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC6U, st7789_frctrl2, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xD0U, st7789_pwctrl1, (uint32_t) sizeof(st7789_pwctrl1)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE0U, st7796_pgamma, (uint32_t) sizeof(st7796_pgamma)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE1U, st7796_ngamma, (uint32_t) sizeof(st7796_ngamma)))) { return err; }
+
+        err = R_ILI9341_WriteCommand(0x13U); /* NORON: normal display mode. */
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(10U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
+    }
+
+    if (R_LCD_CTRL_ILI9486 == g_r_lcd_controller)
+    {
+        /* ILI9488 command set with 16-bit RGB565 pixel format (COLMOD 0x55 instead of 0x66). */
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE0U, ili9488_pgamma, (uint32_t) sizeof(ili9488_pgamma)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE1U, ili9488_ngamma, (uint32_t) sizeof(ili9488_ngamma)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC0U, pwr_17_15, 2U)))      { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC1U, pwr_41, 1U)))         { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC5U, vcm_00_12_80, 3U)))   { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_MADCTL, madctl_48, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_PIXFMT, pixfmt_55, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB0U, ifmode_00, 1U)))      { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB1U, frmctr_a0, 1U)))      { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB4U, invctl_02, 1U)))      { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB6U, dispfn_02, 3U)))      { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB7U, entry_b7, 1U)))       { return err; }
+
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
+    }
+
+    if (R_LCD_CTRL_HX8357D == g_r_lcd_controller)
+    {
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB9U, hx8357_setosc, (uint32_t) sizeof(hx8357_setosc)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xCFU, pwr_b, (uint32_t) sizeof(pwr_b)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xEDU, hx8357_setpwr2, (uint32_t) sizeof(hx8357_setpwr2)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE8U, hx8357_setprev, (uint32_t) sizeof(hx8357_setprev)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xCBU, pwr_a, (uint32_t) sizeof(pwr_a)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF7U, pump, (uint32_t) sizeof(pump)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xEAU, hx8357_setpwr4, (uint32_t) sizeof(hx8357_setpwr4)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC0U, pwr_23, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC1U, pwr_10, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC5U, vcm_3e, 2U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC7U, vcm_86, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_MADCTL, madctl_48, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_PIXFMT, pixfmt_55, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB1U, frmctr_00, 2U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB6U, dispfn_08, 3U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF2U, en3g, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_GAMMASET, gamset, 1U))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE0U, ili9341_pgamma, (uint32_t) sizeof(ili9341_pgamma)))) { return err; }
+        if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE1U, ili9341_ngamma, (uint32_t) sizeof(ili9341_ngamma)))) { return err; }
+
+        err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
+        if (FSP_SUCCESS != err) { return err; }
+        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
         if (FSP_SUCCESS != err) { return err; }

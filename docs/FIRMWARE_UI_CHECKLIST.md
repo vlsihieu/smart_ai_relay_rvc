@@ -35,7 +35,7 @@ Legend: ✅ = code complete, clean build · ⏳ = waiting on hardware (HW) · �
 
 ### Drivers & services (per-driver demos + services inside the APP)
 - ✅ 7-key buttons (debounce/repeat/long-press) · 8 relay channels + pulse · inputs X1–X12
-- ✅ DS1307 RTC (IIC0) · ILI9341 display + XPT2046 touch (SPI0 20 MHz)
+- ✅ DS1307 RTC (IIC0) · TFT display driver family (ILI9341 2.8" default, ILI9488/ST7796/ILI9486/HX8357D 3.5", ST7789 2.4") selected by `R_LCD_PANEL_SELECT` macro + XPT2046 touch (SPI0 20 MHz); 3.2" module identified at runtime via the LCDTEST 6-controller probe
 - ✅ RS485 (Modbus RTU + raw) · dual-port USB CDC (+ raw tap for GENIE) · HuskyLens AI camera
 - ✅ CJM410 WiFi driver/service + app controller (`r_app_wifi`) — ⚠️ **not yet wired into the runtime** (snapshot WiFi stays NOT_CONFIGURED) → Batch 3 below
 - ⏳ USB bridge service is linkable (OPEN-002 fixed) but not called by the runtime yet — Batch 3
