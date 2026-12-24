@@ -18,15 +18,15 @@ Already implemented and build-verified (0 warnings, APP 361.964 text / 240 data 
 - Bare-metal runtime: measured elapsed loop, command queue, service polling, AI poll 200 ms, RTC 1 s, schedule engine, diagnostics, error log.
 - Engine: 8-relay arbiter SAFETY > MANUAL > RULE (program OR AI rule) > SCHEDULE, per-relay safe state, global safe mode, pulses, 4 sample programs, 3 weekly schedules/relay.
 - AI/PLC rules: 8 editable rules covering AI ID/ANY, inputs X1-X12 ON/RISE/FALL/OFF, timers 1-60 s, edge counters, Follow/Pulse actions.
-- UI: 15 EEZ screens + 2 dynamic screens (Relay Details, AI Rules), state machine, pre-rendered icon overlays, partial redraw, SysTick/WFI, zero-copy flush for native 320x240, SPI0 20 MHz on PLL 160 MHz CPU.
+- UI: 15 EEZ screens + 3 dynamic screens (Relay Details, AI Rules, Program/Storage), state machine, pre-rendered icon overlays, partial redraw, SysTick/WFI, zero-copy flush for native 320x240, SPI0 20 MHz on PLL 160 MHz CPU.
 - SPI0 DTC TX instance wired in `ra_gen/hal_data.c` (2026-12-24, D2-DTC-001: `g_transfer_tx`, activation `VECTOR_NUMBER_SPI0_TXI`); async flush still disabled (`R_ILI9341_ASYNC_ENABLE=0`, `LVGL_PORT_ASYNC_FLUSH=0`) as the blocking fallback pending hardware validation.
 
-Known gaps at baseline:
-- Flash persistence, Web App/HTTP/WebSocket, OTA/bootloader, WDT, PIN/security.
-- General PLC instruction set is partial (no multi-input AND/OR/NOT block editor, compare/math/PID, retentive timer/counter).
+Known gaps at baseline (updated 2026-12-24 — Flash persistence and WDT have since landed in Batch 2):
+- Web App/HTTP/WebSocket, OTA/bootloader, PIN/security. (Flash persistence via storage schema v3 and both watchdogs were completed in Batch 2.)
+- General PLC instruction set is partial (multi-input AND mask, compare operators and retentive timer/counter landed in D1-PLC-002; OR/NOT block forms, math and PID remain open).
 - Touch calibration (OPEN-009) and new 2.8" ILI9341 color/rotation still need real-board verification.
 - DTC TX is wired (2026-12-24); async LVGL flush on top of it is not yet enabled/validated on hardware.
-- **Program storage is not implemented yet**: programs, rules, schedules, safe state, relay names and settings live in RAM only and are lost on reset. This is a mandatory product requirement (see section below and Phases 1/3/5/8).
+- **Program storage (implemented 2026-12-22, schema v3)**: programs, rules, schedules, safe state, relay names and settings persist in internal Data Flash A/B records (see section below and Phases 1/3/5/8). Project file exchange for the Web IDE remains Batch 4.
 
 ## 0.1 Program storage requirement (persistent programs - mandatory)
 

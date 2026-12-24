@@ -29,6 +29,8 @@ Valid values:
 | `APP_DEMO_WIFI` | 8 | CJM410 SoftAP + TCP | `r_demo_wifi.c` | `R_CJM410` / `R_CJM410_SVC` |
 | `APP_DEMO_USB` | 9 | USB CDC-ACM | `r_demo_usb.c` | `R_USB_CDC_*` (driver direct) |
 | `APP_DEMO_UI` | 10 | LVGL 8.3 + EEZ UI (480×320, boots `HOME`) | `r_demo_ui.c` | `lvgl_port` + `R_DISPLAY_SVC` |
+| `APP_DEMO_LCDTEST` | 11 | ILI9341 pin-mapping diagnostic (default selector) | `r_demo_lcdtest.c` | `R_ILI9341` / `R_DISPLAY_SVC` |
+| `APP_DEMO_APP` | 12 | Full Smart AI Relay app: LVGL UI + runtime + services | `r_demo_app.c` | `R_APP_Runtime_*` + all services |
 
 After editing the macro: build with the VS Code task **Build RA6M5 (make all)**, or in `Debug`:
 
@@ -74,7 +76,7 @@ check the `_SEGGER_RTT` control block in `Debug\spi_ek_ra6m5_ep.map` and the add
 
 - The old all-driver bring-up `hal_entry.c` is kept at
   `D:\workspace\spi_ek_ra6m5\backup\hal_entry_bringup_all.c.bak`.
-- The 10 demo files live in `src\applications\src\r_demo_*.c`, declared in `src\applications\inc\r_demo.h`.
+- The 12 demo files live in `src\applications\src\r_demo_*.c` (10 per-driver demos + LCDTEST diagnostic + APP), declared in `src\applications\inc\r_demo.h`.
 - If e2studio regenerates the makefiles: rerun `python scripts\patch_e2studio_mk.py`; the script patches
   include/warning settings for LVGL/EEZ and adds the `r_demo_*.c` files to `Debug\src\applications\src\subdir.mk` itself.
 - Demo option macros live in `r_app_config.h`: `R_DEMO_IOPIN_FORCE_FALLBACK`,

@@ -9,6 +9,8 @@
 
 > Goal: from the current 15 static EEZ screens → a real working UI per the NOTE: Home / Program / AI / Relay Control / Status / Settings, fully wired to drivers through the service layer, then paving the way for Web Studio (WHEN-IF-THEN), Flash storage, upload/rollback, OTA.
 
+> **Status update 2026-12-24:** this document is the original 20/12 plan — the §0 audit describes that point in time. Current as-built status: `docs/FIRMWARE_UI_CHECKLIST.md` (Batch 1+2 code complete, incl. storage v3, GENIE dispatcher, SPI0 DTC, button-cursor UI, input-mode macro and the Siemens light theme, all landed after this plan; hardware verification still pending).
+
 ---
 
 ## 0. Current-state audit conclusion

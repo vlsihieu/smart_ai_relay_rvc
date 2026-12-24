@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Date | 20/12/2026 |
-| Scope | The existing 15 EEZ screens + 1 dynamic **Relay Details** screen built directly with LVGL in the adapter; `screens.c` / `screens.h` / `ui.c` untouched |
+| Scope | The existing 15 EEZ screens + 3 dynamic screens (**Relay Details**, **AI Rules**, **Program/Storage**) built directly with LVGL in the adapter; `screens.c` / `screens.h` / `ui.c` untouched |
 | Core files | `r_ui_adapter.c`, `r_app_engine.c`, `r_app_runtime.c`, `r_app_model.h` |
 | Demo selection | `APP_DEMO_APP` (the repo default remains `APP_DEMO_LCDTEST`) |
 | Original plan | `docs/SMART_AI_RELAY_UI_PLAN.md` |
@@ -144,7 +144,7 @@ General rules:
 - **Per-relay safe state**: tap the Safe state row / `SELECT` / `LEFT`(OFF)–`RIGHT`(ON) → post `RELAY_SAFE_SET(ch, on|off)` → engine updates `relay_safe_mask`; applied immediately to the output if safe mode is ACTIVE. The safe state is used when safe mode is on and before restart/factory reset.
 - **Global safe mode**: tap the Safe mode row / `SELECT` / `LEFT`(release)–`RIGHT`(apply) → post `SAFETY_SET(0|1)` → `R_APP_Engine_SafetySet()`: applying forces every channel to `relay_safe_mask`, cancels pulses (`SetMask(..., 0xFF)`), clears manual latches/overrides, stops the running program; releasing returns control to MANUAL/RULE/SCHEDULE. In safe mode: manual relay toggles, pulses and program starts are refused (`Exit safe mode first`).
 - **Hardware keys**: `UP/DOWN` select rows 0..7 (wrapping); `LEFT/RIGHT` act per row (State OFF/ON, Safe state OFF/ON, Pulse preset down/up, Safe mode release/apply); `SELECT` toggles relay / safe state / fires pulse / toggles safe mode (rows 1,2,3,6 are display-only). Tapping a row equals `SELECT`. Footer soft or `BACK` → `RELAY_CONTROL` (keeping the viewed relay); home icon or `FRONT` → `MAIN_MENU`.
-- Not yet flash-persisted: safe state, pulse presets and schedules/programs live in RAM (P6).
+- Persisted since Batch 2: safe state, pulse presets, schedules, programs and rules all save to Data Flash through the schema-v3 storage layer (separate Save Program / Save Settings).
 
 ### 3.11 RELAY_SCHEDULE (weekly schedule editor)
 - 5 rows inside the `relay_schedule_card`:
@@ -226,8 +226,8 @@ General rules:
 
 ## 5. Honest status (not yet done — P6/P7)
 
-- CJM410 Wi-Fi, Web App, real QR images, Web Studio/HTTP/WS servers, Flash persistence, OTA, WDT: screens show `NOT CONFIGURED` / `OFFLINE`, toasts `OTA not available`, `Set name via Web Studio`; reset/factory reset restores RAM defaults only.
-- Relay Details exists (dynamic screen 16 built directly with LVGL in the adapter); per-relay safe state, pulse presets, schedules and programs still live in RAM only, not yet in Flash (P6).
+- CJM410 Wi-Fi runtime wiring, Web App, real QR images, Web Studio/HTTP/WS servers, OTA: screens show `NOT CONFIGURED` / `OFFLINE`, toasts `OTA not available`, `Set name via Web Studio`. (Flash persistence via storage schema v3 and both watchdogs landed in Batch 2 — factory reset now factory-clears the Flash records, then resets to RAM defaults.)
+- Relay Details exists (dynamic screen 16 built directly with LVGL in the adapter); per-relay safe state, pulse presets, schedules and programs persist via the schema-v3 storage records.
 - The 2.8" panel now shows images; XPT2046 touch has runtime 4-corner calibration (Settings > Display/Touch, saved to Data Flash `0x08001800`) and full-height transparent footer touch zones for hint/soft. Data Flash opened after fixing the skipped HOCO CGC register protection (`PRCR.PRC0`); RTT confirmed `status=Flash ready - no config`. Confirming the 4 corners, test dot, calibration save/reboot load and footer taps on the real board is still pending (OPEN-009/TEST-HW-003).
 
 ## 6. Build verification (22/12/2026)
@@ -256,7 +256,7 @@ Clock/SPI fix for the 2.8" ILI9341 (22/12/2026): CPU moved from HOCO 20 MHz to *
 ## 7. Next steps
 
 1. Once TFT/touch work: run the per-screen touch checklist (especially the 8 Relay Details rows, pulses 500 ms/1 s/2 s/5 s/10 s, safe mode ON/OFF, home/soft/hint buttons), check label colors/widths (especially `status_diag` long errors, the `relay_schedule` badge, the 10-row `settings`, Relay Details `Next action`/`Last action`).
-2. P6: Web Studio + HTTP/WS + Flash persistence (safe state, pulse presets, schedules, programs) + WHEN-IF-THEN rules; P7: OTA, WDT, PIN security.
+2. P6: Web Studio + HTTP/WS + WHEN-IF-THEN rules over the landed Flash storage (Batch 2); P7: OTA, PIN security (WDT already landed in Batch 2).
 
 ## Update 2026-12-22 - Dynamic screens 16-18 + PLC editor
 

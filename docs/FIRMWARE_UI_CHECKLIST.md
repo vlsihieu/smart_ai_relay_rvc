@@ -15,7 +15,7 @@ Legend: ✅ = code complete, clean build · ⏳ = waiting on hardware (HW) · �
 - ✅ 5 ms cooperative runtime: command queue, UI command drain, service polling, toast/event, error log E100–E201
 - ✅ Engine: relay arbiter SAFETY > MANUAL > RULE > SCHEDULE, pulses, per-relay safe state, global safety mode
 - ✅ PLC/AI rules: AI ID/ANY, X1–X12 (ON/RISE/FALL/OFF), timers 1–60 s, rising-edge counters, X AND-mask, compares `> < = >= <=`, retentive timer/counter
-- ✅ Programs (Office/Security/Night samples) + weekly schedule 3 slots/relay, next-action text
+- ✅ Programs (Office/Security/Night/Machine Access samples) + weekly schedule 3 slots/relay, next-action text
 - ✅ App state machine BOOT/INIT/RUN/SAFE/ERROR/RESET + transition log, transition self-test
 
 ### Storage (RA6M5 internal Data Flash)
