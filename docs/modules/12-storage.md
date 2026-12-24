@@ -5,7 +5,7 @@
 | Module ID | `MOD-STORAGE` (D1-STOR, D2-STOR traceability) |
 | Source | `src/applications/src/r_app_storage.c/.h`; backend `src/services/system/src/r_storage_flash.c/.h` |
 | Hardware | RA6M5 internal Data Flash 8 KB @ `0x08000000` (FSP `r_flash_hp`, `g_flash0`) |
-| Design overview | `docs/DESIGN_OVERVIEW.md` §8 · schema design: `docs/PROGRAM_STORAGE_DESIGN.md` |
+| Design overview | `docs/DESIGN_OVERVIEW.md` §8 · schema design: `docs/design/PROGRAM_STORAGE_DESIGN.md` |
 
 ## 1. Purpose
 

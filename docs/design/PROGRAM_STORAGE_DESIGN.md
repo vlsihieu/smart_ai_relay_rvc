@@ -2,7 +2,7 @@
 
 - Date: 2026-12-22
 - Status: application layer + real internal Data Flash backend implemented (2026-12-22, batch 2); board power-cycle test still required.
-- Related: `docs/SMART_AI_RELAY_PRODUCT_PLAN.md` section 0.1, Phase 1/3/5/8.
+- Related: `docs/design/SMART_AI_RELAY_PRODUCT_PLAN.md` section 0.1, Phase 1/3/5/8.
 
 ## 1. Scope
 

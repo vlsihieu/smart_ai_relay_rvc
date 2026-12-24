@@ -2,7 +2,7 @@
 
 - Date: 2026-12-22
 - Project root: `D:\workspace\spi_ek_ra6m5\spi_ek_ra6m5_ep\e2studio`
-- Product plan: `docs/SMART_AI_RELAY_PRODUCT_PLAN.md`
+- Product plan: `docs/design/SMART_AI_RELAY_PRODUCT_PLAN.md`
 - Current context note: `D:\workspace\context\smart_relay_rvc\2026-12-22.md`
 
 ## 1. Repository layout
@@ -79,7 +79,7 @@ Latest verified sizes (2026-12-24, after touch calibration/footer zones + displa
 - Header includes: `#pragma GCC diagnostic push/pop` around `lvgl/lvgl.h`/`ui.h` in our `.c` files.
 - New app `.c` files must be added manually to `Debug/src/applications/src/subdir.mk` (check e2studio regen) or placed in an existing compiled file.
 - Do not edit EEZ generated `screens.c`, `screens.h`, `ui.c`, `images.c`, `styles.c`, `fonts.c`; dynamic screens are built with LVGL in adapter (Relay Details, AI Rules) and icon overlays via `ui_overlay_icon()`.
-- Keep code comments describing non-obvious behavior and document every build/behavior change in `docs/SMART_AI_RELAY_UI_SCENARIO.md` and `docs/SMART_AI_RELAY_UI_PLAN.md` (or product plan appendix).
+- Keep code comments describing non-obvious behavior and document every build/behavior change in `docs/design/SMART_AI_RELAY_UI_SCENARIO.md` and `docs/design/SMART_AI_RELAY_UI_PLAN.md` (or product plan appendix).
 
 ## 6. Feature workflow
 
@@ -117,6 +117,6 @@ Latest verified sizes (2026-12-24, after touch calibration/footer zones + displa
 
 ## Program storage + Hybrid C/Assembly rules (2026-12-22)
 
-- Program storage: see `docs/PROGRAM_STORAGE_DESIGN.md`. Never write flash from UI callbacks; runtime queues `R_APP_CMD_SAVE_CONFIG` and storage state machine writes chunked A/B records with CRC32. Save status/error exposed in snapshot and Diagnostics. Keep program/config partition separate from OTA/firmware partition.
+- Program storage: see `docs/design/PROGRAM_STORAGE_DESIGN.md`. Never write flash from UI callbacks; runtime queues `R_APP_CMD_SAVE_CONFIG` and storage state machine writes chunked A/B records with CRC32. Save status/error exposed in snapshot and Diagnostics. Keep program/config partition separate from OTA/firmware partition.
 - Hybrid C + Assembly: keep C for FSP/BSP, LVGL/EEZ, network/Web/OTA, ladder compiler/VM, complex logic. Add assembly only in `src/asm/` (`.S`) with C headers/wrappers, AAPCS ABI, documented clobbers, per-module fallback macro (for example `R_APP_USE_ASM_*`). Same GCC/linker script; export ELF/map/symbols for Web IDE/OTA manifest (`C` / `C+ASM` / `ASM`). Full hand-written assembly for LVGL/FSP is not default.
 - Storage implementation status: blocked on FSP Flash/OSPI driver stack; do not fake persistence in RAM-only builds.

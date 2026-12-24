@@ -220,19 +220,19 @@ Statuses: Implemented (code/build verified), Pending-HW (requires board/test), P
 | D2-DTC-001 | DTC SPI async | SPI0 DTC TX instance `g_transfer_tx` in `ra_gen/hal_data.c/.h` (activation `VECTOR_NUMBER_SPI0_TXI`); `gp_dtc_vector_table` 108 B @ `0x20000000`, `R_DTC_Open` linked | Implemented (code); async flags remain 0 (blocking fallback) | APP/LCDTEST 0 warnings 2026-12-24; HW async-flush validation pending |
 | D2-LCD-001 | ILI9341 2.8" red/SPI20 calibration | hardware | Pending-HW | - |
 | D2-TOUCH-001 | Touch 4-corner affine calibration, persistence, footer hit zones | `r_touch.c/.h` calibration API + record at `0x08001800`; `r_display_service.c/.h` wrappers; `r_ui_adapter.c` Display/Touch sub-view + overlay + `ui_footer_zone/ui_bind_footer_zones`; `r_app_runtime.c` boot load | Implemented | build 0 warnings; HW calibration/footer tap test pending |
-| D2-TEST-001 | Hardware test matrix (D2-TEST-001A..K + D1 feature tests) | `docs/HARDWARE_BRINGUP_TEST_PLAN.md` | Pending-HW | checklist unchecked |
-| D2-HW-001/002/005..010 | Schematic rework items | `docs/HARDWARE_SCHEMATIC_REVIEW.md` | Pending-HW | checklist unchecked |
+| D2-TEST-001 | Hardware test matrix (D2-TEST-001A..K + D1 feature tests) | `docs/hardware/HARDWARE_BRINGUP_TEST_PLAN.md` | Pending-HW | checklist unchecked |
+| D2-HW-001/002/005..010 | Schematic rework items | `docs/hardware/HARDWARE_SCHEMATIC_REVIEW.md` | Pending-HW | checklist unchecked |
 
 ### 8.4 Documentation trace
 
 | Document | Purpose |
 |---|---|
 | `docs/IMPLEMENTATION_CHECKLIST.md` | master batch checklist D1..D6 + status snapshot + hardware test subitems |
-| `docs/HARDWARE_BRINGUP_TEST_PLAN.md` | detailed board bring-up/test cases to close batch 2 |
-| `docs/HARDWARE_SCHEMATIC_REVIEW.md` | schematic review findings + firmware closure status |
-| `docs/PROGRAM_STORAGE_DESIGN.md` | storage record/partition/schema v2 + implementation notes |
-| `docs/SMART_AI_RELAY_PRODUCT_PLAN.md` | product plan + implementation progress |
-| `docs/SMART_AI_RELAY_UI_PLAN.md` / `UI_SCENARIO.md` | UI plan/scenario + dynamic screens 16-18 update |
+| `docs/hardware/HARDWARE_BRINGUP_TEST_PLAN.md` | detailed board bring-up/test cases to close batch 2 |
+| `docs/hardware/HARDWARE_SCHEMATIC_REVIEW.md` | schematic review findings + firmware closure status |
+| `docs/design/PROGRAM_STORAGE_DESIGN.md` | storage record/partition/schema v2 + implementation notes |
+| `docs/design/SMART_AI_RELAY_PRODUCT_PLAN.md` | product plan + implementation progress |
+| `docs/design/SMART_AI_RELAY_UI_PLAN.md` / `UI_SCENARIO.md` | UI plan/scenario + dynamic screens 16-18 update |
 | `D:/workspace/context/smart_relay_rvc/2026-12-22.md` | daily conversation/working context log |
 
 ### 8.5 State machine + logic review (2026-12-22 D1-SM)

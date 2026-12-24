@@ -6,7 +6,7 @@
 | Scope | The existing 15 EEZ screens + 3 dynamic screens (**Relay Details**, **AI Rules**, **Program/Storage**) built directly with LVGL in the adapter; `screens.c` / `screens.h` / `ui.c` untouched |
 | Core files | `r_ui_adapter.c`, `r_app_engine.c`, `r_app_runtime.c`, `r_app_model.h` |
 | Demo selection | `APP_DEMO_APP` (the repo default remains `APP_DEMO_LCDTEST`) |
-| Original plan | `docs/SMART_AI_RELAY_UI_PLAN.md` |
+| Original plan | `docs/design/SMART_AI_RELAY_UI_PLAN.md` |
 
 > The TFT was blank at the time due to a D/C hardware fault (a replacement 2.8" ILI9341 module was on order); everything below was verified by clean builds + ELF sizes, not yet filmed on the board.
 

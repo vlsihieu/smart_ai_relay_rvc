@@ -5,7 +5,7 @@
 | Module ID | `MOD-GENIE` (D1-PROTO-004, D3-PROTO-004) |
 | Source | `src/applications/src/r_app_genie.c/.h` (dispatcher+glue), `r_genie_protocol.c/.h` (framing) |
 | Transports | RS485 @ 19200 8N1 (`r_app_rs485`), USB CDC raw tap (`r_app_usb` + tap ring in `r_usb_service`) |
-| Reference | `docs/GENIE_DESIGN_REFERENCE.md` (protocol source + §4 mapping table) |
+| Reference | `docs/design/GENIE_DESIGN_REFERENCE.md` (protocol source + §4 mapping table) |
 
 ## 1. Purpose
 

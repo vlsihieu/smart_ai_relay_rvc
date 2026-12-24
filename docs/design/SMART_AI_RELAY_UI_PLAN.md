@@ -4,8 +4,8 @@
 |---|---|
 | Reference document | `NOTE (1) (1).pdf` (23 pages) - UI + Smart AI Relay behavior + Web Studio |
 | Written | 20/12/2026 |
-| Code status | As-built: drivers reviewed/fixed, LVGL + static EEZ UI builds; **P0–P5 (business UI) coded**: 5 ms runtime + relay/program/schedule/AI/RTC engine + adapter covering all 15 EEZ screens + dynamic Relay Details screen (LVGL, `screens.c` untouched) + pulse + safe state (touch + 7 hardware keys, toast, settings, diagnostics, QR PIN). See `docs/SMART_AI_RELAY_UI_SCENARIO.md` |
-| Related | `docs/modules/10-ui-lvgl-eez.md`, `docs/SAD.md`, `docs/PLC_DESIGN.md` (older plan, different step-PLC model from the PDF), `docs/modules/04-display-ili9341.md` |
+| Code status | As-built: drivers reviewed/fixed, LVGL + static EEZ UI builds; **P0–P5 (business UI) coded**: 5 ms runtime + relay/program/schedule/AI/RTC engine + adapter covering all 15 EEZ screens + dynamic Relay Details screen (LVGL, `screens.c` untouched) + pulse + safe state (touch + 7 hardware keys, toast, settings, diagnostics, QR PIN). See `docs/design/SMART_AI_RELAY_UI_SCENARIO.md` |
+| Related | `docs/modules/10-ui-lvgl-eez.md`, `docs/design/SAD.md`, `docs/design/PLC_DESIGN.md` (older plan, different step-PLC model from the PDF), `docs/modules/04-display-ili9341.md` |
 
 > Goal: from the current 15 static EEZ screens → a real working UI per the NOTE: Home / Program / AI / Relay Control / Status / Settings, fully wired to drivers through the service layer, then paving the way for Web Studio (WHEN-IF-THEN), Flash storage, upload/rollback, OTA.
 
@@ -51,7 +51,7 @@ Not yet matching / missing vs the NOTE:
 | Settings | The other 9 items all open (Language, Date & Time, Network, Display, Device Name, Firmware Update, Device Information, Restart, Factory Reset) | Only the QR screen exists; the other 9 have no sub-screen/behavior |
 | QR | Dynamic QR by IP/PIN, PIN expires in 2–5 min | Static labels only, no QR image (`images[1]={0}`, `LV_USE_QRCODE=0`) |
 | Web App | Smart AI Relay Studio: WHEN–IF–THEN drag-and-drop, Validate/Simulate, Upload/Download, Online Monitor, Error List, backup/rollback, OTA, AP mode/PIN | **Absent** on firmware: no HTTP/WebSocket server, rule engine, Flash storage, OTA, WDT yet. Only the CJM410 AT driver + basic SoftAP/TCP service |
-| Source of truth | The NOTE is the UI/behavior spec for "Smart AI Relay" | `docs/PLC_DESIGN.md` is an older plan around a step-PLC model (`plc_engine`) - **a different model** from the NOTE's WHEN-IF-THEN + Web Studio; use this document as the new plan |
+| Source of truth | The NOTE is the UI/behavior spec for "Smart AI Relay" | `docs/design/PLC_DESIGN.md` is an older plan around a step-PLC model (`plc_engine`) - **a different model** from the NOTE's WHEN-IF-THEN + Web Studio; use this document as the new plan |
 
 ---
 
@@ -322,7 +322,7 @@ Acceptance criteria (adjusted to the actual P1 scope):
 > **Implemented (20/12/2026):** `r_app_model.h`, `r_app_runtime.h/.c`, `r_ui_adapter.h/.c`, `r_demo_app.c`; `r_app_config.h` gained `APP_DEMO_APP 12`; `r_app_main.c` + `r_demo.h` gained the `R_DEMO_App_Run()` branch; `Debug/src/applications/src/subdir.mk` gained 3 objects (`r_app_runtime`, `r_demo_app`, `r_ui_adapter`).
 > Implementation notes: `R_APP_Runtime_Init()` returns `bool` (no FSP dependency in the header), the snapshot is the static `s_snap` (4,912 bytes), `s_rt` 96 bytes, the status-bar table `s_sb` 240 bytes; the adapter only calls `lv_label_set_text`/styles when the value changed (`.full` compare for colors) to avoid heap churn. Screen switching is P2 (currently `ui_init()` loads HOME, no touch events).
 
-> **Implemented next, P2–P5 (20/12/2026):** rewrote `r_ui_adapter.c` for all 15 screens (touch + hardware-key navigation, row selection, 2 s amber toast replacing the hint, 10-item settings with a 5-row window + Date & Time editor + Device Info + double-press confirm, Diagnostics main/history paging + ACK, 5-row Relay Schedule editor, 5-minute QR PIN); added `r_app_engine.c/.h` (SAFETY > MANUAL > RULE > SCHEDULE priority, manual latch/override, 4 sample programs, 3 schedule slots/relay, next action) and extended `r_app_runtime.c/.h` (command queue, AI poll/reconnect, self-check, error log E100/E101/E102/E201, RTC set, restart/factory reset). Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **333,384 text / 240 data / 240,880 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**. Per-screen details: `docs/SMART_AI_RELAY_UI_SCENARIO.md`. P6–P7 (Web Studio/HTTP/Flash/OTA/WDT) still deferred.
+> **Implemented next, P2–P5 (20/12/2026):** rewrote `r_ui_adapter.c` for all 15 screens (touch + hardware-key navigation, row selection, 2 s amber toast replacing the hint, 10-item settings with a 5-row window + Date & Time editor + Device Info + double-press confirm, Diagnostics main/history paging + ACK, 5-row Relay Schedule editor, 5-minute QR PIN); added `r_app_engine.c/.h` (SAFETY > MANUAL > RULE > SCHEDULE priority, manual latch/override, 4 sample programs, 3 schedule slots/relay, next action) and extended `r_app_runtime.c/.h` (command queue, AI poll/reconnect, self-check, error log E100/E101/E102/E201, RTC set, restart/factory reset). Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **333,384 text / 240 data / 240,880 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**. Per-screen details: `docs/design/SMART_AI_RELAY_UI_SCENARIO.md`. P6–P7 (Web Studio/HTTP/Flash/OTA/WDT) still deferred.
 
 > **Implemented next, Relay Details + pulse + safe state (20/12/2026):** added dynamic screen 16 `RELAY_DETAILS` built directly with LVGL in `r_ui_adapter.c` (`ui_rd_create`, `screens.c` untouched): EEZ-palette status bar/footer, 8 rows State / Mode / Controlled / Next action / Safe state / Pulse / Last action / Safe mode, touch + hardware-key navigation, shared toast; Relay Control card body/`SELECT` now opens Relay Details (card switches still toggle directly, hint `Schedule →` unchanged). Added model `relay_safe_mask`, `safety_active`; engine `R_APP_Engine_RelayPulse`, `RelaySafeSet`, `SafetySet` with diff-based `R_RELAY_SVC_SetMask()` writes (does not cancel other channels' pulses); runtime commands `RELAY_PULSE`, `RELAY_PULSE_DUR`, `RELAY_SAFE_SET`, `SAFETY_SET`, safe-state outputs before restart/factory reset. Build `APP_DEMO_APP`: EXIT=0, 0 warnings, **340,500 text / 240 data / 240,992 bss**; `APP_DEMO_LCDTEST`: EXIT=0, unchanged **14,684 text / 0 data / 7,280 bss**. Safe state/presets/schedules/programs still RAM-only (Flash in P6).
 
@@ -504,7 +504,7 @@ Build convention: when adding a new `.c` file, remember the include paths (curre
 | 7 | `R_HUSKY_SVC_Init()`, Wi-Fi init can block | Call after the UI is up; use an idle hook pumping LVGL/USB/RS485 like the old backup |
 | 8 | 12-channel IOPIN has no FSP pins yet | "Digital Input" rules temporarily use the 7 buttons; enable IOPIN once schematic/pins exist |
 | 9 | RAM with the UI built: bss ~228 KB (LVGL 192 KB pool + 425 widgets) | Fine within 512 KB; watch `LV_MEM_SIZE` when adding dynamic screens; trim fonts at project end |
-| 10 | Web App/rule engine differs from the older `docs/PLC_DESIGN.md` model | Use this document as the baseline; keep `PLC_DESIGN.md` as a historical document, revisit at phase 6 |
+| 10 | Web App/rule engine differs from the older `docs/design/PLC_DESIGN.md` model | Use this document as the baseline; keep `PLC_DESIGN.md` as a historical document, revisit at phase 6 |
 
 ---
 

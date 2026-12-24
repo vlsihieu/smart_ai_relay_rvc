@@ -26,6 +26,6 @@ needs to recreate the module. The system-wide view (layers, include rules, loop/
 design, reviewer reading guide) is `../DESIGN_OVERVIEW.md` — start there.
 
 System-level documents live one folder up: `../DESIGN_OVERVIEW.md` (as-built architecture),
-`../SAD.md` (architecture), `../SUD.md` (user guide),
-`../PLC_DESIGN.md` (PLC phases), `../DRIVER_DESIGN_RA6M5.md` (driver review/fixes),
+`../design/SAD.md` (architecture), `../design/SUD.md` (user guide),
+`../design/PLC_DESIGN.md` (PLC phases), `../design/DRIVER_DESIGN_RA6M5.md` (driver review/fixes),
 `../TRACEABILITY.md` (ID registry: BUG/CFG/UI/TASK/OPEN/TEST).

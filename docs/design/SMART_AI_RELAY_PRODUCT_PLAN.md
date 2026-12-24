@@ -4,8 +4,8 @@
 - Repo: `D:\workspace\spi_ek_ra6m5\spi_ek_ra6m5_ep\e2studio`
 - Hardware: Renesas RA6M5 Smart Relay V2 board, 8 relay outputs, 12 opto inputs X1-X12, 7 buttons, DS1307 RTC, HuskyLens UART, CJM410 Wi-Fi UART, RS485, USB CDC, 2.8" ILI9341 320x240 + XPT2046 touch.
 - Related docs:
-  - `docs/SMART_AI_RELAY_UI_SCENARIO.md` - UI behavior / current as-built state.
-  - `docs/SMART_AI_RELAY_UI_PLAN.md` - UI/PL interface implementation history.
+  - `docs/design/SMART_AI_RELAY_UI_SCENARIO.md` - UI behavior / current as-built state.
+  - `docs/design/SMART_AI_RELAY_UI_PLAN.md` - UI/PL interface implementation history.
   - `docs/DEVELOPMENT_GUIDE.md` - coding/build/review workflow.
   - `docs/modules/*.md` - per-module design.
   - Context note: `D:\workspace\context\smart_relay_rvc\2026-12-22.md`.
@@ -229,7 +229,7 @@ Acceptance:
 
 ## Program storage + Hybrid C/Assembly locked notes (2026-12-22)
 
-- Program storage design locked in `docs/PROGRAM_STORAGE_DESIGN.md`; add FSP Flash/OSPI driver stack in Phase 1, `r_storage_service` + `r_app_storage` in Phase 3, Web/IDE upload/download/backup in Phase 5, factory defaults in Phase 8. Program storage is mandatory and separate from OTA firmware partitions.
+- Program storage design locked in `docs/design/PROGRAM_STORAGE_DESIGN.md`; add FSP Flash/OSPI driver stack in Phase 1, `r_storage_service` + `r_app_storage` in Phase 3, Web/IDE upload/download/backup in Phase 5, factory defaults in Phase 8. Program storage is mandatory and separate from OTA firmware partitions.
 - Phase 5/6/7 revised to **Hybrid C + Assembly**: C keeps FSP/BSP, LVGL/EEZ/UI, Web/HTTP/WS/OTA, ladder compiler/VM and complex logic; Assembly is hand-tuned `.S` or audited compiler `-S` for critical ISR/scan/relay/SPI DMA/ladder dispatch, using AAPCS ABI, C headers/wrappers, same linker script; ELF/map/symbol export for Web IDE. Full hand-rewrite of LVGL/FSP is optional gate only (not default).
 - Google Drive design reference folder (`GENIE_MAP`) could not be read via plain web fetch (Google login/JS); files need to be attached/exported for review before incorporating into plan.
 
@@ -246,7 +246,7 @@ Acceptance:
 9. **WP8 integration/validation/release**: bench/soak/power-cut/OTA/program-storage tests, production flashing, docs, security.
 ## Design reference: GENIE PLC documents (studied 2026-12-22)
 
-Reference folder contents were downloaded/read (text extracted from Word 97 .doc): GENIE_MAP, GENIE_COMM, GENIE_FUN_X9, GENIE_KEY_x8, IM3102V15, GENIE 編碼x01/x02, GENIE 解網路原則x02. Detailed notes: `docs/GENIE_DESIGN_REFERENCE.md`.
+Reference folder contents were downloaded/read (text extracted from Word 97 .doc): GENIE_MAP, GENIE_COMM, GENIE_FUN_X9, GENIE_KEY_x8, IM3102V15, GENIE 編碼x01/x02, GENIE 解網路原則x02. Detailed notes: `docs/design/GENIE_DESIGN_REFERENCE.md`.
 
 Key adoptions to plan:
 - Use GENIE-like ladder/function-block model as canonical compact PLC representation: NO/NC contacts, D/d differential contacts, normal/S/R/P outputs, grid AND/OR connections, internal relays M, timers T, counters C, RTC R, analog compare G, text H; pages (15-20) and 10/20-point model variants.
@@ -275,7 +275,7 @@ Updated implementation order with program storage/legacy reference:
 - PLC rule engine `D1-PLC-002`: AND mask X1-X12, compare `> < = >= <=`, retentive timer/counter, 21-field scrolling TFT editor; schema v2 persists new fields.
 - UI `D1-UI-003`: dedicated dynamic Program/Storage screen (18th screen) with `dirty_program`/`dirty_settings` markers, separate Save Program / Save Settings, Load Config, slot/seq/CRC status; Settings row 5 opens it.
 - Final build evidence: `APP_DEMO_APP` 374.360 text / 240 data / 234.792 bss; `APP_DEMO_LCDTEST` 14.588 / 0 / 7.296.
-- Remaining blockers: hardware schematic rework (BD37B34 -> BD37B28/29, DS1307 supply, 24 V/protection), real-board test matrix (`docs/HARDWARE_BRINGUP_TEST_PLAN.md`), DTC SPI async, internal FSP WDT optional, external QSPI for large ladder/Web/OTA assets.
+- Remaining blockers: hardware schematic rework (BD37B34 -> BD37B28/29, DS1307 supply, 24 V/protection), real-board test matrix (`docs/hardware/HARDWARE_BRINGUP_TEST_PLAN.md`), DTC SPI async, internal FSP WDT optional, external QSPI for large ladder/Web/OTA assets.
 - Next: close batch 2 on hardware -> batch 3A/3B (CJM410 + HTTP/WS/JSON API + GENIE bridge + Web UI).
 
 ### State machine + logic review - 2026-12-22

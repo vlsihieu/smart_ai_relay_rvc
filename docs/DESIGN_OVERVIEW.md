@@ -218,7 +218,7 @@ stored opaquely and round-tripped), BR/BW ↔ block-value images (BW R also stag
 only the GENIE images (never product storage), FC reports internal-flash presence, MW/PA (points
 code, 4-digit password) are session-RAM only. Write guards: RUN-disabled commands (LW/FW/CL/FC) are
 refused with error `2` while a program runs and `3` in secret mode (module flag OR product SAFE).
-Malformed frames get an error-`1` reply at ETX. Full mapping: `docs/GENIE_DESIGN_REFERENCE.md` §4.
+Malformed frames get an error-`1` reply at ETX. Full mapping: `docs/design/GENIE_DESIGN_REFERENCE.md` §4.
 
 ## 11. Driver/service pattern (the template every hardware block follows)
 
@@ -257,7 +257,7 @@ managed build. Demo files (`r_demo_<dev>.c`) exercise drivers directly for bring
 6. `src/applications/src/r_ui_adapter.c` — how screens bind/refresh/navigate (§9); skim the refresh
    functions per screen rather than reading linearly.
 7. `src/applications/src/r_app_genie.c` — dispatcher mapping table (§10) against
-   `docs/GENIE_DESIGN_REFERENCE.md`.
+   `docs/design/GENIE_DESIGN_REFERENCE.md`.
 8. One driver+service pair end-to-end (e.g. `r_btn` → `r_btn_service` → runtime poll → adapter
    `ProcessInput`) — the pattern repeats everywhere (§11).
 9. `src/applications/src/r_app_selftest.c` — executable specification of the pure logic.
