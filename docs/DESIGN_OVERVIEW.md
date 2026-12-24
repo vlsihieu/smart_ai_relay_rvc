@@ -186,7 +186,7 @@ external-WDT kicks between chunks; boot loads the highest valid sequence per gro
 defaults (with an error toast) if both are invalid. Touch calibration lives in its own record at
 `0x08001800`. Factory clear erases all four slots (invoked by the reset command path).
 
-## 9. UI design
+## 9. UI design (full reference: `docs/UI.md`)
 
 - **Two kinds of screens**: 15 EEZ-generated screens (hand-edits are lost on regeneration — never touch
   `screens.c`) and 3 dynamic screens built by the adapter directly with LVGL calls (Relay Details #16,
