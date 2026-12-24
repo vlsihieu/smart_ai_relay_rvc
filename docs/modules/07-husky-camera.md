@@ -103,7 +103,16 @@ r_husky_status_t R_HUSKY_SVC_IsPro(bool * p_is_pro);
 - Checksum mismatch / wrong address → protocol error for that transaction; ring state is resynchronised by the parser.
 - Custom-name payload format `[id, len+1, chars…, 0x00]` matches the SEN0305 reference examples.
 
-## 8. Known issues
+## 8. Design idea (for reviewers)
+
+Packet protocol over UART (0x55 0xAA header, command, length, data, checksum): the service sends a
+query and assembles the response frame with per-byte timeouts. The runtime owns the cadence (boot
+probe at 600 ms, then `QUERY_ALL` every 200 ms) and folds BLOCK results into the snapshot
+(`detect_count`, `detect_id_count[256]`, `last_result`) — the driver/service know nothing about
+rules; all interpretation lives in the engine (module 11). Failure handling is streak-based
+(3 failed queries → OFFLINE/E201), and "Test Recognition" is query-only by construction.
+
+## 9. Known issues
 
 - **OPEN-008:** timeouts are per-byte, so a disconnected camera can block a logical command far longer than
   the nominal 1000 ms (e.g. knock retries). A total-deadline redesign is documented but not yet implemented.

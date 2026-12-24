@@ -123,3 +123,12 @@ CR/LF filtering, oldest-byte overwrite when full); `R_USB_SVC_ReadRaw()` drains 
 driver ring, so callers must run `R_USB_SVC_Process()` first. The GENIE dispatcher uses this via
 `R_APP_Usb_ReadRaw()` to receive binary STX/ETX frames that line assembly would otherwise swallow. The tap
 is cleared on disconnect and on `R_USB_SVC_Flush()`.
+
+## 11. Design idea (for reviewers)
+
+One service, two personalities per port, selected by `R_USB_SVC_SetPortMode()`: in
+`CLI_LINE` mode the service owns the RX ring (CR/LF assembly + the GENIE raw tap fed from the same
+drain loop); in `EXTERNAL_RAW` mode it leaves the ring completely untouched for the bridge service.
+Keeping both behind one `Process()` with a monotonic software clock (pumped into the CDC driver)
+guarantees the USB stack is serviced exactly once per loop iteration regardless of which personality
+owns a port — the same "sole poller" rule the GENIE module follows for RS485.

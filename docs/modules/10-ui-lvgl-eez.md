@@ -160,3 +160,16 @@ palette tokens, and `ui_apply_siemens_theme()` walks each EEZ screen once at Ini
 become white, baked light label colors become dark slate (runtime-refreshed values keep semantic colors),
 switches get a light track with petrol checked state — then roots/footers/titles get their explicit tints.
 Icon bitmaps keep their own (small) colors. Visual confirmation is part of TEST-HW-002 on hardware.
+
+## 12. Design idea (for reviewers)
+
+Generated-vs-owned split: EEZ produces the 15 static screens (`screens.c` — never hand-edit, any
+change is lost on re-export); everything interactive is owned by `r_ui_adapter.c`, which binds
+callbacks onto the generated `objects.*` once at init and builds the 3 dynamic screens (Relay
+Details, AI Rules, Program/Storage) plus the calibration overlay directly with LVGL calls. The
+refresh model is *pull, on-change*: every 200 ms the adapter re-reads the snapshot and rewrites only
+changed text/colors (active screen only, status bars excepted), which keeps LVGL invalidations tiny.
+Input is unified: touch taps and hardware keys funnel into the same `ui_do_move/select/back/hint`
+actions, with `s_hw_focus` recording "the last input was a key" purely to decide whether the cursor
+highlight is drawn. Calibration is runtime-only state (4 raw corner samples → affine solve → persisted
+record) applied inside the display service — the port/adapter never see raw touch counts.

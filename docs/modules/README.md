@@ -17,7 +17,15 @@ known issues, and bench checks — cross-referenced to the IDs in `../TRACEABILI
 | 08 | CJM410 WiFi | [08-cjm410-wifi.md](08-cjm410-wifi.md) | SCI6 `g_uart_cjm410`, 115200 8N1 (portable AT driver) |
 | 09 | USB CDC | [09-usb-cdc.md](09-usb-cdc.md) | USBHS `g_basic1` active (FS compiled out by default) |
 | 10 | UI (LVGL + EEZ) | [10-ui-lvgl-eez.md](10-ui-lvgl-eez.md) | LVGL 8.3.11 port on MOD-DISP |
+| 11 | Runtime + Engine + State Machine | [11-runtime-engine.md](11-runtime-engine.md) | Application layer (no HW instance) |
+| 12 | Storage (Data Flash schema v3) | [12-storage.md](12-storage.md) | Internal Data Flash `g_flash0` |
+| 13 | GENIE PC-LINK protocol | [13-genie-protocol.md](13-genie-protocol.md) | RS485 + USB CDC (modules 06/09) |
 
-System-level documents live one folder up: `../SAD.md` (architecture), `../SUD.md` (user guide),
+Each module document ends with a **Design idea** section explaining the thinking an implementer
+needs to recreate the module. The system-wide view (layers, include rules, loop/engine/AI/status
+design, reviewer reading guide) is `../DESIGN_OVERVIEW.md` — start there.
+
+System-level documents live one folder up: `../DESIGN_OVERVIEW.md` (as-built architecture),
+`../SAD.md` (architecture), `../SUD.md` (user guide),
 `../PLC_DESIGN.md` (PLC phases), `../DRIVER_DESIGN_RA6M5.md` (driver review/fixes),
 `../TRACEABILITY.md` (ID registry: BUG/CFG/UI/TASK/OPEN/TEST).

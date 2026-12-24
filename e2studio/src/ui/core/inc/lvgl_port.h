@@ -1,3 +1,12 @@
+/*******************************************************************************************************************//**
+ * @file lvgl_port.h
+ * @brief LVGL 8.3 port layer for the Smart AI Relay UI: display flush scaling, touch indev, 1 ms SysTick tick.
+ *
+ * @details Hand-written adaptation layer between LVGL/EEZ (src/ui/core/src/screens.c, generated - never edit)
+ *          and R_DISPLAY_SVC. The adapter (r_app_runtime / r_ui_adapter) owns all widget logic; this port only
+ *          moves pixels and points. Touch reads honor APP_INPUT_TOUCH_ENABLED (r_app_config.h).
+ **********************************************************************************************************************/
+
 #ifndef LVGL_PORT_H_
 #define LVGL_PORT_H_
 

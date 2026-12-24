@@ -142,3 +142,14 @@ LVGL port scale correctly per panel. To identify an unknown 3.2" module, flash `
 probe cycles all six controllers as solid colors (RED/GREEN/BLUE/YELLOW/MAGENTA/CYAN). The APP boot log
 prints the detected controller, size and preset. New-controller init sequences are best-effort from public
 references (TFT_eSPI-class) and need per-panel HW confirmation (TEST-HW-002 also covers RGB/BGR).
+
+## 10. Design idea (for reviewers)
+
+A windowed GRAM model: every draw sets CASET/RASET (the address window) then streams pixels with
+RAMWR; MADCTL (0x36) selects rotation/flips/BGR, and the driver's logical WIDTH/HEIGHT swap with the
+rotation enum (compile-time macros always describe the landscape frame). Pixel packing is per
+controller (RGB565 2 B/px; ILI9488 RGB666 3 B/px expanded in the driver). SPI writes are blocking byte
+streams through the FSP master (now with a DTC TX instance wired, §9) with CS guaranteed deselected
+on error; an async variant exists but stays off. Above the driver, `R_DISPLAY_SVC` owns rotation
+defaults, RGB565 blitting (with the big-endian wire-order trick for `LV_COLOR_16_SWAP=1`) and touch
+debounce/calibration application, so LVGL never knows which controller is fitted.

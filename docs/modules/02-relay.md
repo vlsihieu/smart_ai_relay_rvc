@@ -80,6 +80,15 @@ fsp_err_t R_RELAY_SVC_GetMask(uint32_t * p_active_mask);
 - **Verify the active-HIGH assumption against the board schematic before connecting real loads (TEST-HW-004).**
 - The PLC engine `[Phase 3+]` must use `SetMask` (not per_pin writes) so force/manual channels are honoured in one place.
 
-## 8. Build integration
+## 8. Design idea (for reviewers)
+
+Two writers, one mask: the **service** owns the physical outputs (bitmask writes with an
+anti-chatter dwell, per-channel pulse timers that auto-release inside `Process()`); the
+**application engine** (module 11) is the only caller that decides the mask. The engine writes only
+on change with a `changed_channels` diff mask, so pulse timers on other channels are never disturbed.
+Safe state is just a mask (`relay_safe_mask`) applied by the same path on fault/reset — there is no
+separate "safe mode hardware" path in firmware; safety is an arbitration input, not a driver feature.
+
+## 9. Build integration
 
 Standard e² studio makefile entry (`Debug/src/drivers/relay/subdir.mk`).
