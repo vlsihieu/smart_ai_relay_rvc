@@ -1,4 +1,4 @@
-﻿/*******************************************************************************************************************//**
+/*******************************************************************************************************************//**
  * @file r_app_config.h
  * @brief Build-time selection of the standalone driver demo (one driver per build).
  *
@@ -71,6 +71,15 @@ extern "C" {
 
 /* >>> EDIT THIS ONE LINE TO PICK YOUR TFT PANEL <<< */
 #define R_LCD_PANEL_SELECT         R_LCD_PANEL_ILI9341_28
+
+/* ===================================================================================================================
+ * AI camera defaults (HuskyLens). Default algorithm applied at boot/connect; the UI can switch it at runtime
+ * (AI Detail, session only). Values match r_husky_algorithm_t: 0 face recognition, 1 object tracking,
+ * 2 object recognition, 3 line tracking, 4 color recognition, 5 tag recognition, 6 object classification.
+ * For product counting on a conveyor, set 2 (object recognition) or 1 (object tracking) here and learn the
+ * products as IDs; cumulative count then feeds AI rules with the AI_COUNT target.
+ * =================================================================================================================== */
+#define R_APP_AI_DEFAULT_ALGORITHM (0U)
 
 /* ===================================================================================================================
  * Per-demo options

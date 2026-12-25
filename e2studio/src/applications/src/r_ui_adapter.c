@@ -1568,8 +1568,17 @@ static void ui_refresh_ai_detail(r_app_snapshot_t const * s)
     ui_set_text(objects.ai_detail_v0, buff);
     ui_set_text_color(objects.ai_detail_v0, UI_COLOR_WHITE);
 
-    /* Function. */
-    ui_set_text(objects.ai_detail_v1, ai->function);
+    /* Function / AI model (+ cumulative product count for the counting algorithms). */
+    ui_set_text(objects.ai_detail_k1, "Model (tap)");
+    if (ai->product_count > 0U)
+    {
+        (void) snprintf(buff, sizeof(buff), "%s (%lu)", ai->function, (unsigned long) ai->product_count);
+    }
+    else
+    {
+        (void) snprintf(buff, sizeof(buff), "%s (0)", ai->function);
+    }
+    ui_set_text(objects.ai_detail_v1, buff);
     ui_set_text_color(objects.ai_detail_v1, UI_COLOR_WHITE);
 
     /* Last result. */
@@ -2743,8 +2752,10 @@ static void ui_refresh_qr(r_app_snapshot_t const * s)
  * Private functions: dynamic AI Rules screen (list + editor)
  **********************************************************************************************************************/
 
-/* Ordered selector list for the rule Target field: AI ANY/IDs, X1..X12 (ON/RISE/FALL/OFF), timers, counters. */
-#define UI_AR_TARGET_TOTAL  (1U + 256U + (4U * R_APP_RULE_INPUT_COUNT) + R_APP_RULE_TIMER_COUNT + R_APP_RULE_INPUT_COUNT)
+/* Ordered selector list for the rule Target field: AI ANY/IDs, X1..X12 (ON/RISE/FALL/OFF), timers,
+ * counters, and the cumulative AI product counter (AI COUNT) at the end. */
+#define UI_AR_TARGET_AI_COUNT_IDX  (1U + 256U + (4U * R_APP_RULE_INPUT_COUNT) + R_APP_RULE_TIMER_COUNT + R_APP_RULE_INPUT_COUNT)
+#define UI_AR_TARGET_TOTAL         (UI_AR_TARGET_AI_COUNT_IDX + 1U)
 
 static uint16_t ui_ar_target_value(uint32_t idx)
 {
@@ -2785,6 +2796,11 @@ static uint16_t ui_ar_target_value(uint32_t idx)
     if (idx < R_APP_RULE_INPUT_COUNT)
     {
         return (uint16_t) (R_APP_RULE_TARGET_COUNTER + idx);
+    }
+    idx -= R_APP_RULE_INPUT_COUNT;
+    if (0U == idx)
+    {
+        return R_APP_RULE_TARGET_AI_COUNT;
     }
     return R_APP_AI_RULE_ID_ANY;
 }
@@ -2829,6 +2845,10 @@ static uint32_t ui_ar_target_index(uint16_t target)
     {
         return 257U + (4U * R_APP_RULE_INPUT_COUNT) + R_APP_RULE_TIMER_COUNT +
                (uint32_t) (target - R_APP_RULE_TARGET_COUNTER);
+    }
+    if (R_APP_RULE_TARGET_AI_COUNT == target)
+    {
+        return UI_AR_TARGET_AI_COUNT_IDX;
     }
     return 0U;
 }
@@ -2884,6 +2904,10 @@ static void ui_ar_target_text(uint16_t id, char * buf, size_t cap)
     else if ((id >= R_APP_RULE_TARGET_COUNTER) && (id < (R_APP_RULE_TARGET_COUNTER + R_APP_RULE_INPUT_COUNT)))
     {
         (void) snprintf(buf, cap, "Counter X%u edges", (unsigned int) (id - R_APP_RULE_TARGET_COUNTER + 1U));
+    }
+    else if (R_APP_RULE_TARGET_AI_COUNT == id)
+    {
+        (void) snprintf(buf, cap, "AI product count");
     }
     else
     {
@@ -2959,6 +2983,10 @@ static void ui_ar_target_short(uint16_t id, char * buf, size_t cap)
     else if ((id >= R_APP_RULE_TARGET_COUNTER) && (id < (R_APP_RULE_TARGET_COUNTER + R_APP_RULE_INPUT_COUNT)))
     {
         (void) snprintf(buf, cap, "CNT X%u", (unsigned int) (id - R_APP_RULE_TARGET_COUNTER + 1U));
+    }
+    else if (R_APP_RULE_TARGET_AI_COUNT == id)
+    {
+        (void) snprintf(buf, cap, "AI CNT");
     }
     else
     {
@@ -3692,6 +3720,28 @@ static void ui_prog_act(uint8_t idx)
         case 2U: (void) R_APP_Runtime_PostCommand(R_APP_CMD_PROGRAM_TOGGLE_ENABLE, prog); break;
         default: break;
     }
+}
+
+/* Cycle the HuskyLens algorithm (0..6) of the selected AI module: tap the model row (+1) or hardware LEFT/RIGHT. */
+static void ui_ai_model_step(int32_t dir)
+{
+    r_app_snapshot_t const * s = R_APP_Runtime_GetSnapshot();
+    uint32_t                 ai;
+    uint32_t                 cur;
+    uint32_t                 next;
+
+    if ((NULL == s) || (0U == s->ai_count))
+    {
+        return;
+    }
+    ai  = ((uint32_t) s->ai_selected < (uint32_t) s->ai_count) ? (uint32_t) s->ai_selected : 0U;
+    cur = (uint32_t) s->ai[ai].algorithm;
+    if (cur > 6U)
+    {
+        cur = 0U;
+    }
+    next = (cur + ((dir > 0) ? 1U : 6U)) % 7U;
+    (void) R_APP_Runtime_PostCommand(R_APP_CMD_AI_SET_ALGORITHM, R_APP_AI_ALGO_PACK(ai, next));
 }
 
 static void ui_ai_act(uint8_t idx)
@@ -5157,6 +5207,20 @@ static void ui_do_move(ui_dir_t dir)
             break;
         }
 
+        case SCREEN_ID_AI_DETAIL:
+        {
+            /* LEFT/RIGHT cycle the HuskyLens model (same action as tapping the Model row). */
+            if (UI_DIR_LEFT == dir)
+            {
+                ui_ai_model_step(-1);
+            }
+            else if (UI_DIR_RIGHT == dir)
+            {
+                ui_ai_model_step(1);
+            }
+            break;
+        }
+
         case SCREEN_ID_AI_ACTIONS:
         {
             if (UI_DIR_UP == dir)
@@ -5504,6 +5568,12 @@ static void ui_on_ai_row(lv_event_t * e)
     (void) e;
     s_hw_focus = false;
     ui_ai_open();
+}
+
+static void ui_on_ai_model(lv_event_t * e)
+{
+    (void) e;
+    ui_ai_model_step(1);
 }
 
 static void ui_on_ai_act(lv_event_t * e)
@@ -5917,6 +5987,8 @@ static void ui_bind_inputs(void)
     /* AI details. */
     ui_bind_click(objects.ai_detail_soft, ui_on_soft, 0U);
     ui_bind_click(objects.ai_detail_hint, ui_on_hint, 0U);
+    ui_bind_click(objects.ai_detail_v1, ui_on_ai_model, 0U);
+    ui_bind_click(objects.ai_detail_k1, ui_on_ai_model, 0U);
 
     /* AI actions. */
     items[0] = objects.ai_actions_item0;

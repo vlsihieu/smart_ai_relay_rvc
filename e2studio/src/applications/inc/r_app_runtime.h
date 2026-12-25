@@ -36,6 +36,10 @@ extern "C" {
 #define R_APP_CMD_ARG_PULSE(channel, duration_ms)                                          \
     ((((uint32_t) (channel)) & 0x07UL) | (((uint32_t) (duration_ms)) << 3U))
 
+/** Pack one AI model switch for R_APP_CMD_AI_SET_ALGORITHM: module [0..7] low byte, algorithm [0..6] in bits 8+. */
+#define R_APP_AI_ALGO_PACK(module, algorithm)                                              \
+    ((((uint32_t) (module)) & 0xFFUL) | ((((uint32_t) (algorithm)) & 0xFFUL) << 8U))
+
 /** Pack one PLC/AI rule field update for R_APP_CMD_AI_RULE_SET: rule [0..7], field [0..15], value (25 bits). */
 #define R_APP_AI_RULE_PACK(rule, field, value)                                             \
     ((((uint32_t) (rule)) & 0x07UL) | ((((uint32_t) (field)) & 0x0FUL) << 3U) |            \
@@ -72,6 +76,7 @@ typedef enum e_r_app_cmd
     R_APP_CMD_AI_VIEW_RULES,         /**< arg = AI module index: open / report the AI rule table. */
     R_APP_CMD_AI_RECONNECT,          /**< arg = AI module index: re-probe HuskyLens. */
     R_APP_CMD_AI_TOGGLE_ENABLE,      /**< arg = AI module index: disable / enable the AI module. */
+    R_APP_CMD_AI_SET_ALGORITHM,      /**< arg = R_APP_AI_ALGO_PACK(module, algorithm): switch HuskyLens model. */
     R_APP_CMD_AI_RULE_SET,           /**< arg = R_APP_AI_RULE_PACK(rule, field, value): update one AI rule field. */
     R_APP_CMD_SAVE_CONFIG,           /**< arg = R_APP_SAVE_TARGET_*: save programs/rules/schedules/config to Data Flash. */
     R_APP_CMD_LOAD_CONFIG,           /**< arg = 0: load highest valid stored config into snapshot. */

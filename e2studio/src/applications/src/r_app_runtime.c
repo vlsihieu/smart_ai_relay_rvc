@@ -77,6 +77,7 @@ typedef struct st_r_app_runtime
     uint32_t btn_pending;        /**< Button action bits not yet consumed by the UI adapter. */
     uint32_t rtc_error_streak;   /**< Consecutive RTC read failures. */
     uint32_t ai_error_streak;    /**< Consecutive HuskyLens query failures. */
+    uint8_t  ai_prev_total;      /**< Previous query BLOCK total (cumulative product counting). */
     bool     prev_clock_valid;   /**< Previous rtc_valid seen by the schedule engine. */
     uint8_t  prev_minute;        /**< Previous clock minute seen by the schedule engine. */
     uint8_t  cmd_head;
@@ -290,6 +291,29 @@ static void runtime_clear_error(uint16_t code)
  * Private functions: snapshot seeding
  **********************************************************************************************************************/
 
+/* Display name per HuskyLens algorithm (r_husky_algorithm_t values 0..6); shown on AI Detail. */
+static char const * runtime_ai_algo_name(uint8_t algorithm)
+{
+    switch (algorithm)
+    {
+        case 1U:
+            return "Object Tracking";
+        case 2U:
+            return "Object Recognition";
+        case 3U:
+            return "Line Tracking";
+        case 4U:
+            return "Color Recognition";
+        case 5U:
+            return "Tag Recognition";
+        case 6U:
+            return "Object Classification";
+        case 0U:
+        default:
+            return "Face Recognition";
+    }
+}
+
 static void runtime_seed_ai(void)
 {
     r_ai_info_t * ai = &s_snap.ai[0];
@@ -298,7 +322,8 @@ static void runtime_seed_ai(void)
     runtime_copy_str(ai->name, sizeof(ai->name), "Entrance Camera");
     runtime_copy_str(ai->module, sizeof(ai->module), "HuskyLens");
     runtime_copy_str(ai->iface, sizeof(ai->iface), "UART");
-    runtime_copy_str(ai->function, sizeof(ai->function), "Face Recognition");
+    ai->algorithm = (uint8_t) R_APP_AI_DEFAULT_ALGORITHM;
+    runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(ai->algorithm));
     ai->state        = AI_NOT_CONFIGURED;
     ai->enabled      = true;
     ai->action_relay = 0U;
@@ -495,6 +520,7 @@ static void runtime_ai_update_result(r_husky_svc_snapshot_t const * husky)
 
     if (0U == husky->result_count)
     {
+        s_rt.ai_prev_total = 0U;
         runtime_copy_str(ai->last_result, sizeof(ai->last_result), "No target");
         return;
     }
@@ -528,6 +554,17 @@ static void runtime_ai_update_result(r_husky_svc_snapshot_t const * husky)
         }
     }
 
+    /* Cumulative product counting: add only growth versus the previous query's total, so objects
+     * leaving the frame do not decrement and a steady scene does not recount every 200 ms. */
+    if ((uint32_t) total > (uint32_t) s_rt.ai_prev_total)
+    {
+        uint32_t const delta = (uint32_t) total - (uint32_t) s_rt.ai_prev_total;
+
+        ai->product_count = (ai->product_count > (0xFFFFFFFFUL - delta)) ? 0xFFFFFFFFUL :
+                                                                               (ai->product_count + delta);
+    }
+    s_rt.ai_prev_total = (uint8_t) total;
+
     if (0U == total)
     {
         runtime_copy_str(ai->last_result, sizeof(ai->last_result), "Target detected");
@@ -557,6 +594,8 @@ static void runtime_ai_clear_detection(r_ai_info_t * ai)
 {
     ai->detect_count = 0U;
     (void) memset(ai->detect_id_count, 0, sizeof(ai->detect_id_count));
+    s_rt.ai_prev_total = 0U;
+    ai->product_count  = 0U;
 }
 
 static void runtime_ai_mark_offline(bool user_action)
@@ -599,6 +638,21 @@ static void runtime_ai_connect(bool user_action)
 
     if (R_HUSKY_STATUS_OK == status)
     {
+        /* Service Init applied the default algorithm; switch to the configured model if different. */
+        if ((uint32_t) ai->algorithm != (uint32_t) R_HUSKY_SVC_DEFAULT_ALGORITHM)
+        {
+            r_husky_status_t const algo_status =
+                R_HUSKY_SVC_SetAlgorithm((r_husky_algorithm_t) ai->algorithm);
+
+            APP_PRINT("[APP] HuskyLens algorithm %u apply: status=%d\r\n",
+                      (unsigned int) ai->algorithm, (int) algo_status);
+            if (R_HUSKY_STATUS_OK != algo_status)
+            {
+                ai->algorithm = (uint8_t) R_HUSKY_SVC_DEFAULT_ALGORITHM;
+                runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(ai->algorithm));
+            }
+        }
+
         s_rt.ai_ready        = true;
         s_rt.ai_error_streak = 0U;
         ai->state            = AI_CONNECTED;
@@ -904,13 +958,21 @@ static void runtime_cmd_ai(uint32_t arg, r_app_cmd_t cmd)
 {
     r_ai_info_t * ai;
     char          msg[40];
+    uint32_t      module = arg;
+    uint32_t      packed_algo = 0U;
 
-    if (arg >= (uint32_t) s_snap.ai_count)
+    if (R_APP_CMD_AI_SET_ALGORITHM == cmd)
+    {
+        module      = arg & 0xFFUL;
+        packed_algo = (arg >> 8U) & 0xFFUL;
+    }
+
+    if (module >= (uint32_t) s_snap.ai_count)
     {
         return;
     }
 
-    ai = &s_snap.ai[arg];
+    ai = &s_snap.ai[module];
 
     switch (cmd)
     {
@@ -990,6 +1052,51 @@ static void runtime_cmd_ai(uint32_t arg, r_app_cmd_t cmd)
                       (unsigned int) ai->enabled,
                       (unsigned int) ai->state,
                       (unsigned int) s_rt.ai_ready);
+            break;
+        }
+
+        case R_APP_CMD_AI_SET_ALGORITHM:
+        {
+            uint8_t const algo      = (uint8_t) packed_algo;
+            uint8_t const prev_algo = ai->algorithm;
+
+            if (algo > 6U)
+            {
+                runtime_set_toast("Invalid AI model");
+                break;
+            }
+
+            ai->algorithm = algo;
+            runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(algo));
+
+            if (s_rt.ai_ready && ai->enabled)
+            {
+                r_husky_status_t const algo_status = R_HUSKY_SVC_SetAlgorithm((r_husky_algorithm_t) algo);
+
+                if (R_HUSKY_STATUS_OK == algo_status)
+                {
+                    runtime_ai_clear_detection(ai); /* new model: product counting restarts */
+                    (void) snprintf(msg, sizeof(msg), "AI model: %s", ai->function);
+                    runtime_set_toast(msg);
+                    runtime_record_event(msg);
+                    APP_PRINT("[APP] HuskyLens algorithm switched to %u (%s)\r\n",
+                              (unsigned int) algo, ai->function);
+                }
+                else
+                {
+                    ai->algorithm = prev_algo;
+                    runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(prev_algo));
+                    runtime_set_toast("Model switch failed");
+                    APP_PRINT("[APP] HuskyLens SetAlgorithm(%u) failed: status=%d\r\n",
+                              (unsigned int) algo, (int) algo_status);
+                }
+            }
+            else
+            {
+                (void) snprintf(msg, sizeof(msg), "Model: %s (on connect)", ai->function);
+                runtime_set_toast(msg);
+                APP_PRINT("[APP] HuskyLens algorithm stored=%u (applies on connect)\r\n", (unsigned int) algo);
+            }
             break;
         }
 
@@ -1463,6 +1570,7 @@ static void runtime_drain_commands(void)
             case R_APP_CMD_AI_VIEW_RULES:
             case R_APP_CMD_AI_RECONNECT:
             case R_APP_CMD_AI_TOGGLE_ENABLE:
+            case R_APP_CMD_AI_SET_ALGORITHM:
             {
                 runtime_cmd_ai(item.arg, item.cmd);
                 break;

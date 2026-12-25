@@ -307,6 +307,34 @@ static bool engine_rule_condition(r_app_snapshot_t const * snap,
 
     and_ok = engine_and_inputs_ok(snap, rule);
 
+    /* Cumulative AI product counting: compare the all-time BLOCK total (product_count). */
+    if (R_APP_RULE_TARGET_AI_COUNT == target)
+    {
+        r_ai_info_t const * ai;
+        uint32_t            measured;
+        uint8_t const       cmp = rule->compare_op;
+
+        if (0U == snap->ai_count)
+        {
+            return false;
+        }
+        ai = &snap->ai[0];
+        if ((!ai->enabled) || (AI_CONNECTED != ai->state))
+        {
+            return false;
+        }
+        measured = ai->product_count;
+        if (R_RULE_CMP_NONE != (r_rule_cmp_t) cmp)
+        {
+            base = engine_compare_value(measured, cmp, rule->compare_value);
+        }
+        else
+        {
+            base = (measured >= need);
+        }
+        return base && and_ok;
+    }
+
     /* AI detection triggers (ID 0..255 or ANY). */
     if ((R_APP_AI_RULE_ID_ANY == target) || (target <= 255U))
     {

@@ -96,6 +96,10 @@ r_husky_status_t R_HUSKY_SVC_IsPro(bool * p_is_pro);
    with per-byte timeouts, verifies header/address/length/checksum, and decodes INFO/BLOCK/ARROW payloads.
 4. **Service init behaviour:** ping failures are best-effort — `IsPro` probe failure is swallowed into
    “not pro” by the service instead of failing the whole init.
+5. **Runtime algorithm selection:** `R_HUSKY_SVC_Init()` applies the default algorithm; the runtime
+   (`r_app_runtime.c`) then switches to `ai.algorithm` if configured differently, and later model
+   changes on AI Detail call `R_HUSKY_SVC_SetAlgorithm()` through `R_APP_CMD_AI_SET_ALGORITHM`
+   (values 0..6 matching `r_husky_algorithm_t`; rollback on failure; session only).
 
 ## 7. Error handling
 

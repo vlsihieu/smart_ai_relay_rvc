@@ -46,10 +46,16 @@ field list in `r_app_model.h` (`r_ai_rule_t`), evaluation in `engine_evaluate_ai
 
 ## 5. AI subsystem (how many, which states)
 
-Model: 4 slots (`ai[4]`), exactly **one wired module** — `ai[0]` HuskyLens. States
-NOT_CONFIGURED → CONNECTING → CONNECTED/OFFLINE; detection folds into `detect_count` +
-`detect_id_count[256]`; 3 failed queries → OFFLINE + E201 + AI programs auto-stop. "Test Recognition"
-never drives relays. Details: `DESIGN_OVERVIEW.md` §6, module 07 for the camera protocol.
+Slots: 4 (`ai[4]`), exactly **one wired module** — `ai[0]` HuskyLens. States
+NOT_CONFIGURED → CONNECTING → CONNECTED/OFFLINE; 3 failed queries → OFFLINE + E201 + AI programs
+auto-stop. **Algorithm/model**: `ai.algorithm` (0..6, `r_husky_algorithm_t`) defaults to
+`R_APP_AI_DEFAULT_ALGORITHM` and is switched at runtime by `R_APP_CMD_AI_SET_ALGORITHM`
+(`R_APP_AI_ALGO_PACK(module, algorithm)` → `R_HUSKY_SVC_SetAlgorithm()`, rollback on failure, applied
+on next connect if offline; session only). **Detection** folds into `detect_count`,
+`detect_id_count[256]` and cumulative `product_count` (adds only growth vs previous query total;
+resets on connect/disable/model switch); the `AI product count` rule target (`0x4000`) watches
+`product_count`, while AI ID/ANY targets watch the per-query counts. "Test Recognition" never drives
+relays. Details: `DESIGN_OVERVIEW.md` §6, module 07 for the camera protocol.
 
 ## 6. Status handling
 

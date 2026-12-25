@@ -24,5 +24,5 @@ Operate the AI module: test recognition, view/edit rules, reconnect, enable/disa
 Refresh `ui_refresh_ai_actions()`; act `ui_ai_act(idx)` → `runtime_cmd_ai()` in the runtime.
 
 ## Verification
-Code complete. Note: there is deliberately **no algorithm/model picker here** — see
-[07-ai-detail.md](07-ai-detail.md) ("Which model?").
+Code complete. Note: the model picker lives on **AI Detail**, not in this menu - tap the `Model (tap)`
+row or press LEFT/RIGHT there (see [07-ai-detail.md](07-ai-detail.md), "AI models").

@@ -154,9 +154,21 @@ config load; the *configuration* persists in storage schema v3.
 - **States** per module: NOT_CONFIGURED → CONNECTING → CONNECTED / OFFLINE (+ `enabled` gate).
   Boot probe once after 600 ms; while connected, one `QUERY_ALL` every 200 ms; 3 consecutive failures
   → OFFLINE + error E201 + auto-stop AI-dependent programs; manual reconnect from AI Actions.
-- **Detection model**: each query's BLOCK results fold into `detect_count` (total) and
+- **Model/algorithm selection**: `ai.algorithm` (`r_husky_algorithm_t` 0..6: Face Recognition,
+  Object Tracking, Object Recognition, Line Tracking, Color Recognition, Tag Recognition, Object
+  Classification) starts at `R_APP_AI_DEFAULT_ALGORITHM` (`r_app_config.h`, default 0 = Face
+  Recognition) and is **session state** (not persisted). AI Detail shows the model name; tapping the
+  Model row or pressing LEFT/RIGHT posts `R_APP_CMD_AI_SET_ALGORITHM`
+  (`R_APP_AI_ALGO_PACK(module, algorithm)`) -> `R_HUSKY_SVC_SetAlgorithm()`; a failed switch rolls
+  back, a switch while offline is stored and applied on the next connect. Switching clears detection
+  and restarts the product counter.
+- **Detection model**: each query's BLOCK results fold into `detect_count` (total),
   `detect_id_count[256]` (0 = unknown/unlabelled, 1..255 = learned IDs), plus a human-readable
   `last_result` (`ID 01 x3`, `Unknown x2`, `No target`). Rules match against these counts/IDs.
+- **Product counting**: `ai.product_count` is the cumulative number of BLOCKs seen since connect/model
+  switch - each query adds only the growth versus the previous total (`s_rt.ai_prev_total`), saturates
+  at `0xFFFFFFFF`, and resets on reconnect/disable/model switch. Displayed on AI Detail
+  (`<Model> (<count>)`) and exposed to rules as the `AI product count` target (`0x4000`).
 - **Safety rule**: "Test Recognition" only queries and displays — it never posts relay commands.
 
 ## 7. Status handling (three independent axes)

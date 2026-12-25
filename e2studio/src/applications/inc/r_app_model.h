@@ -40,6 +40,7 @@ extern "C" {
 #define R_APP_RULE_TARGET_INPUT_OFF     (0x1300U) /**< + X index: input inactive (level NOT). */
 #define R_APP_RULE_TARGET_TIMER         (0x2000U) /**< + preset 0..5: 1/2/5/10/30/60 s periodic window. */
 #define R_APP_RULE_TARGET_COUNTER       (0x3000U) /**< + X index: count X rising edges until min_count. */
+#define R_APP_RULE_TARGET_AI_COUNT      (0x4000U) /**< Cumulative AI product count (all BLOCKs seen since connect/model switch); compare vs compare_value/min_count. */
 #define R_APP_RULE_INPUT_COUNT          (12U)
 #define R_APP_RULE_TIMER_COUNT          (6U)
 #define R_APP_ERR_LOG_SIZE          (16U)  /**< Recent error ring buffer size. */
@@ -159,6 +160,8 @@ typedef struct st_r_ai_info
     char          error[R_APP_TEXT_LEN];     /**< e.g. "No response". */
     uint8_t       detect_count;              /**< BLOCK results in last query [0..32]. */
     uint8_t       detect_id_count[256];      /**< Matching count per learned ID (index 0 = unknown). */
+    uint8_t       algorithm;                 /**< Active HuskyLens algorithm (r_husky_algorithm_t value), session state. */
+    uint32_t      product_count;             /**< Cumulative BLOCKs seen since connect/model switch (product counting). */
 } r_ai_info_t;
 
 /** AI rule action (THEN block). */

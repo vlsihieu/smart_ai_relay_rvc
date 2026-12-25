@@ -204,6 +204,7 @@ Statuses: Implemented (code/build verified), Pending-HW (requires board/test), P
 | D1-PLC-002 | AND mask, compare, retentive timer/counter, 21-field editor | `r_ai_rule_t` fields; `engine_compare_value`, `engine_and_inputs_ok`, `engine_rule_condition`; `ui_ar_step_field`, `ui_refresh_ai_rules` | Implemented | build 374.360/240/234.792; HW rule tests pending |
 | D1-UI-003 | Dedicated Program/Storage screen + dirty markers + separate Save Program/Save Settings | `r_ui_adapter.c` (`ui_st_create`, `ui_refresh_storage`, `ui_st_activate`, `ui_open_storage`); `r_app_model.h` dirty flags; `r_app_runtime.c` dirty/save targets | Implemented | build; HW UI test pending |
 | D1-UI-003 data | Settings list entry + storage status | `ui_refresh_settings_list` row 5; `ui_refresh_storage` rows 0-5 | Implemented | build |
+| D1-AI-001 | Runtime AI model switching (7 HuskyLens algorithms) + cumulative product counting + `AI product count` rule target | `r_app_model.h` (`algorithm`, `product_count`, `R_APP_RULE_TARGET_AI_COUNT`), `r_app_config.h` (`R_APP_AI_DEFAULT_ALGORITHM`), `r_app_runtime.h/.c` (`R_APP_CMD_AI_SET_ALGORITHM`, `R_APP_AI_ALGO_PACK`, `runtime_cmd_ai`, `runtime_ai_connect`, `runtime_ai_update_result`), `r_app_engine.c` (`engine_rule_condition`), `r_ui_adapter.c` (`ui_ai_model_step`, `ui_refresh_ai_detail`, `ui_ar_target_*`) | Implemented (code) | APP 427,104/5,088/253,964 + LCDTEST 15,880/0/7,452 EXIT=0 0 warnings 2026-12-25; HW HuskyLens test pending (TEST-HW-006) |
 
 ### 8.3 D2 trace matrix
 
