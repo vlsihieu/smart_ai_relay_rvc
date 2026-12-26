@@ -33,7 +33,7 @@ extern "C" {
 
 /* >>> EDIT THIS ONE LINE TO PICK THE DRIVER DEMO <<< */
 #ifndef APP_DEMO_SELECT
-#define APP_DEMO_SELECT      APP_DEMO_LCDTEST
+#define APP_DEMO_SELECT      APP_DEMO_APP
 #endif
 
 /* ===================================================================================================================

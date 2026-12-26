@@ -116,9 +116,9 @@ GENIE transports (non-fatal) → external WDT enable → state RUN.
 8. `R_UI_Adapter_ProcessInput()` (hardware keys), `lvgl_port_handler(elapsed)`, adapter refresh
    every 200 ms (only the active screen's widgets are rewritten, and only on change).
 
-**Command queue**: fixed ring of 8 `(cmd, arg)` pairs (`R_APP_Runtime_PostCommand`). Args are bit-packed
+**Command queue**: fixed ring of 16 `(cmd, arg)` pairs (`R_APP_Runtime_PostCommand`). Args are bit-packed
 macros (`R_APP_CMD_ARG_RELAY`, `R_APP_SCHED_PACK`, `R_APP_AI_RULE_PACK`, ...) so one `uint32_t` carries
-channel+value. Queue full → post returns false (callers may toast/log; GENIE still ACKs the frame).
+channel+value. Queue full → post returns false (runtime logs/toasts once until drained; GENIE still ACKs the frame).
 
 ## 5. Engine design (control intelligence)
 
@@ -249,8 +249,8 @@ managed build. Demo files (`r_demo_<dev>.c`) exercise drivers directly for bring
 
 ## 12. Build system & selectors (all in `r_app_config.h` unless noted)
 
-- `APP_DEMO_SELECT` — exactly one demo runs per build (11 = LCDTEST diagnostic, the repo default;
-  12 = APP, the full product). Other demos still compile; unused code is GC'd.
+- `APP_DEMO_SELECT` - exactly one demo runs per build (12 = APP, the product default;
+  11 = LCDTEST diagnostic, selectable for panel bring-up). Other demos still compile; unused code is GC'd.
 - `APP_INPUT_MODE_SELECT` — BOTH / BUTTONS / TOUCH UI input paths.
 - `R_LCD_PANEL_SELECT` — TFT controller preset (6 panels; see `docs/modules/04-display-ili9341.md` §9).
 - Build: e2studio managed build. `Debug/**/subdir.mk` files are tracked in this repo and list every

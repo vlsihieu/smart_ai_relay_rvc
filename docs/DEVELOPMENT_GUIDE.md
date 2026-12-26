@@ -29,6 +29,7 @@ ui/core + r_ui_adapter  ->  r_app_runtime (command queue/snapshot)  ->  engine/m
 ```
 
 - UI callbacks must not call drivers/services directly; only mutate adapter cursor state or post `R_APP_Runtime_PostCommand()`.
+- Runtime command queue: fixed 16-entry ring `(cmd, arg)` (`R_APP_CMD_QUEUE_SIZE`, power of two) drained at loop start. `R_APP_Runtime_PostCommand()` returns `false` before init/full; when full the command is dropped, runtime logs `[APP] CMD queue full - dropped cmd=.. arg=..`, and toasts `"System busy - try again"` once per overflow until a queued command is drained.
 - No direct driver includes/calls from `src/ui/core/**` or runtime/adapter (`r_app_runtime`, `r_ui_adapter`, `r_app_engine`). Demo files `r_demo_*` intentionally call drivers/services directly for hardware bring-up.
 - Display path: `lvgl_port.c` -> `R_DISPLAY_SVC_BlitRgb565()` / `R_DISPLAY_SVC_TouchProcess()` -> `R_ILI9341_*` / `R_TOUCH_*`.
 - Add new service APIs in `src/services/<module>/inc` and implement in `.c`; keep config in `*_cfg.h`.
@@ -41,9 +42,9 @@ arm-none-eabi-size --format=berkeley "D:\workspace\spi_ek_ra6m5\spi_ek_ra6m5_ep\
 ```
 
 - Selector in `src/applications/inc/r_app_config.h`:
-  - `APP_DEMO_SELECT = APP_DEMO_LCDTEST` - default/restored state, small LCD probe build.
-  - `APP_DEMO_SELECT = APP_DEMO_APP` - full Smart AI Relay app.
-- After UI/full-app testing, restore selector to `APP_DEMO_LCDTEST` unless product build explicitly requested.
+  - `APP_DEMO_SELECT = APP_DEMO_APP` - default/restored state, full Smart AI Relay app.
+  - `APP_DEMO_SELECT = APP_DEMO_LCDTEST` - small LCD probe/diagnostic build.
+- After UI/full-app testing, restore selector to `APP_DEMO_APP` unless diagnostic build explicitly requested.
 - Both configs must build with **0 warnings** under strict flags:
   `-Wall -Wextra -Wconversion -Wsign-conversion -Wmissing-declarations -Wshadow -Waggregate-return -Wunused`.
 - Third-party LVGL/EEZ headers are wrapped with `#pragma GCC diagnostic push/ignored "-Wconversion"/"-Wsign-conversion"` then pop; do not disable warnings for our own code except documented LVGL bitfield/style call sites.
@@ -87,7 +88,7 @@ Latest verified sizes (2026-12-24, after touch calibration/footer zones + displa
 2. Update model/engine/runtime/service design before UI hook.
 3. Implement in correct layer; keep services optional and non-blocking.
 4. Build both `APP_DEMO_APP` and `APP_DEMO_LCDTEST` with 0 warnings; record sizes.
-5. Restore `APP_DEMO_SELECT = APP_DEMO_LCDTEST`.
+5. Restore `APP_DEMO_SELECT = APP_DEMO_APP`.
 6. Update docs and context note under `D:\workspace\context\smart_relay_rvc\<YYYY-MM-DD>.md`.
 7. If hardware behavior changed, add test checklist item and mark not verified until board test.
 

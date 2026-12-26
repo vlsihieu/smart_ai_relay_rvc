@@ -25,12 +25,12 @@ arm-none-eabi-gcc (GCC 10.2) and GNU make on PATH.
 
 Two build configurations are gated in CI-style checks (both must pass with
 0 warnings):
-  * APP_DEMO_APP     - full Smart AI Relay application (LVGL UI + runtime + services)
-  * APP_DEMO_LCDTEST - ILI9341 pin-mapping diagnostic (default selector)
+  * APP_DEMO_APP     - full Smart AI Relay application (LVGL UI + runtime + services, default selector)
+  * APP_DEMO_LCDTEST - ILI9341 pin-mapping diagnostic
 
 Select the demo in e2studio\src\applications\inc\r_app_config.h:
 
-  #define APP_DEMO_SELECT      APP_DEMO_LCDTEST   /* or APP_DEMO_APP and the per-driver demos */
+  #define APP_DEMO_SELECT      APP_DEMO_APP   /* or APP_DEMO_LCDTEST and the per-driver demos */
 
 UI input mode (product app): APP_INPUT_MODE_SELECT in the same header selects
 APP_INPUT_MODE_BOTH (default) / APP_INPUT_MODE_BUTTONS / APP_INPUT_MODE_TOUCH.

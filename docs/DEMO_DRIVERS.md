@@ -29,8 +29,8 @@ Valid values:
 | `APP_DEMO_WIFI` | 8 | CJM410 SoftAP + TCP | `r_demo_wifi.c` | `R_CJM410` / `R_CJM410_SVC` |
 | `APP_DEMO_USB` | 9 | USB CDC-ACM | `r_demo_usb.c` | `R_USB_CDC_*` (driver direct) |
 | `APP_DEMO_UI` | 10 | LVGL 8.3 + EEZ UI (480×320, boots `HOME`) | `r_demo_ui.c` | `lvgl_port` + `R_DISPLAY_SVC` |
-| `APP_DEMO_LCDTEST` | 11 | ILI9341 pin-mapping diagnostic (default selector) | `r_demo_lcdtest.c` | `R_ILI9341` / `R_DISPLAY_SVC` |
-| `APP_DEMO_APP` | 12 | Full Smart AI Relay app: LVGL UI + runtime + services | `r_demo_app.c` | `R_APP_Runtime_*` + all services |
+| `APP_DEMO_LCDTEST` | 11 | ILI9341 pin-mapping diagnostic | `r_demo_lcdtest.c` | `R_ILI9341` / `R_DISPLAY_SVC` |
+| `APP_DEMO_APP` | 12 | Full Smart AI Relay app: LVGL UI + runtime + services (default selector) | `r_demo_app.c` | `R_APP_Runtime_*` + all services |
 
 After editing the macro: build with the VS Code task **Build RA6M5 (make all)**, or in `Debug`:
 

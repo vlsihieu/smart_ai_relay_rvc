@@ -1,9 +1,9 @@
 # Firmware & UI Checklist — Smart AI Relay v2 (RA6M5)
 
-- Updated: 2026-12-24 · Branch: `feature/smart_relay_develop_ui` · Repo: `vlsihieu/smart_ai_relay_rvc`
+- Updated: 2026-12-26 · Branch: `feature/smart_relay_develop_ui` · Repo: `vlsihieu/smart_ai_relay_rvc`
 - Per-item detail: `docs/IMPLEMENTATION_CHECKLIST.md` (batch/IDs) · `docs/TRACEABILITY.md`
-- Build gate: `APP_DEMO_APP` + `APP_DEMO_LCDTEST` EXIT=0, **0 warnings** · Default selector `APP_DEMO_LCDTEST`
-- Latest sizes: APP 423,432 / 5,088 / 253,892 · LCDTEST 15,880 / 0 / 7,452 (text/data/bss)
+- Build gate: `APP_DEMO_APP` + `APP_DEMO_LCDTEST` EXIT=0, **0 warnings** · Default selector `APP_DEMO_APP`
+- Latest sizes: APP 427,268 / 5,088 / 254,028 · LCDTEST 15,880 / 0 / 7,452 (text/data/bss)
 
 Legend: ✅ = code complete, clean build · ⏳ = waiting on hardware (HW) · 🔜 = later batch (D3–D6)
 
@@ -12,7 +12,7 @@ Legend: ✅ = code complete, clean build · ⏳ = waiting on hardware (HW) · �
 ## 1. Firmware — done (Batch 1 + 2, code part)
 
 ### Core / Runtime / Engine
-- ✅ 5 ms cooperative runtime: command queue, UI command drain, service polling, toast/event, error log E100–E201
+- ✅ 5 ms cooperative runtime: 16-entry command queue, throttled full-drop log/toast, UI command drain, service polling, toast/event, error log E100–E201
 - ✅ Engine: relay arbiter SAFETY > MANUAL > RULE > SCHEDULE, pulses, per-relay safe state, global safety mode
 - ✅ PLC/AI rules: AI ID/ANY, X1–X12 (ON/RISE/FALL/OFF), timers 1–60 s, rising-edge counters, X AND-mask, compares `> < = >= <=`, retentive timer/counter
 - ✅ Programs (Office/Security/Night/Machine Access samples) + weekly schedule 3 slots/relay, next-action text

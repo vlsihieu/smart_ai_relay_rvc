@@ -21,6 +21,12 @@ outputs from manual/rule/schedule/safety requests.
 - **Commands, not callbacks.** Anything the UI or GENIE wants to *change* becomes a queued
   `r_app_cmd_t` executed in loop context, so control writes are serialized with polling and engine
   evaluation. Args are bit-packed (`R_APP_CMD_ARG_RELAY`, `R_APP_SCHED_PACK`, `R_APP_AI_RULE_PACK`).
+- **Command queue.** Fixed ring of 16 `r_app_cmd_item_t { cmd, arg }` entries
+  (`R_APP_CMD_QUEUE_SIZE`, must be a power of two; modulo indexing). `R_APP_Runtime_PostCommand()`
+  is main-loop context only. It returns `false` before runtime init; when full it drops the command,
+  logs `[APP] CMD queue full - dropped cmd=.. arg=..`, and raises toast `"System busy - try again"`
+  once per overflow (`cmd_drop_reported`, cleared when a command is popped). Commands posted by
+  GENIE after the loop's drain step execute on the next iteration.
 - **Optional services, mandatory display.** Boot order brings the display/LVGL up first (a panel
   failure is the only fatal one → state machine ERROR, halt); every other service may fail with a
   warning + error-log entry and the loop continues degraded.

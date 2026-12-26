@@ -41,7 +41,7 @@
  * Macro definitions
  **********************************************************************************************************************/
 
-#define R_APP_CMD_QUEUE_SIZE        (8U)    /**< Must be a power of two. */
+#define R_APP_CMD_QUEUE_SIZE        (16U)   /**< Must be a power of two. */
 #define R_APP_RTC_ERR_THRESHOLD     (3U)    /**< Consecutive RTC read failures before the clock is marked invalid. */
 #define R_APP_AI_BOOT_DELAY_MS      (600U)  /**< Delay after the first frame before probing the HuskyLens. */
 #define R_APP_AI_POLL_PERIOD_MS     (200U)  /**< HuskyLens query period while connected. */
@@ -83,6 +83,7 @@ typedef struct st_r_app_runtime
     uint8_t  cmd_head;
     uint8_t  cmd_tail;
     uint8_t  cmd_count;
+    bool     cmd_drop_reported;  /**< Queue-full event already reported until the next drain. */
     r_app_cmd_item_t cmd_queue[R_APP_CMD_QUEUE_SIZE];
     bool     pending_dt_valid;   /**< Staged date/time waiting for R_APP_CMD_RTC_SET. */
     uint16_t dt_year;
@@ -839,6 +840,7 @@ static bool runtime_cmd_pop(r_app_cmd_item_t * out_item)
     *out_item     = s_rt.cmd_queue[s_rt.cmd_head];
     s_rt.cmd_head = (uint8_t) ((s_rt.cmd_head + 1U) % R_APP_CMD_QUEUE_SIZE);
     s_rt.cmd_count--;
+    s_rt.cmd_drop_reported = false;
     return true;
 }
 
@@ -2008,8 +2010,20 @@ bool R_APP_Runtime_PostCommand(r_app_cmd_t cmd, uint32_t arg)
 {
     r_app_cmd_item_t * item;
 
-    if ((!s_rt.initialized) || (s_rt.cmd_count >= R_APP_CMD_QUEUE_SIZE))
+    if (!s_rt.initialized)
     {
+        return false;
+    }
+
+    if (s_rt.cmd_count >= R_APP_CMD_QUEUE_SIZE)
+    {
+        if (!s_rt.cmd_drop_reported)
+        {
+            s_rt.cmd_drop_reported = true;
+            APP_PRINT("[APP] CMD queue full - dropped cmd=%u arg=%lu\r\n",
+                      (unsigned int) cmd, (unsigned long) arg);
+            runtime_set_toast("System busy - try again");
+        }
         return false;
     }
 
