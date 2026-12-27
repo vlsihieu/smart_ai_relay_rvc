@@ -56,6 +56,10 @@ static r_app_relay_rt_t g_r_app_relay = {0};
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Initializes the relay app controller from p_cfg (defaults when NULL).
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_Init(r_app_relay_cfg_t const * const p_cfg)
 {
     fsp_err_t         err;
@@ -106,6 +110,10 @@ fsp_err_t R_APP_Relay_Init(r_app_relay_cfg_t const * const p_cfg)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Closes the relay service through the app controller.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_Close(void)
 {
     fsp_err_t err;
@@ -120,6 +128,10 @@ fsp_err_t R_APP_Relay_Close(void)
 
     return err;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Advances relay pulses/timers for one period and refreshes status.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Relay_Process(uint32_t elapsed_ms, r_app_relay_status_t * const p_status)
 {
@@ -183,6 +195,10 @@ fsp_err_t R_APP_Relay_Process(uint32_t elapsed_ms, r_app_relay_status_t * const 
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Reinitializes the relay app controller after a fault.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_Recover(void)
 {
     fsp_err_t         err;
@@ -227,6 +243,10 @@ fsp_err_t R_APP_Relay_Recover(void)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Energizes or de-energizes one relay channel.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_SetChannel(r_relay_id_t channel_id, bool energize)
 {
     fsp_err_t err;
@@ -244,6 +264,10 @@ fsp_err_t R_APP_Relay_SetChannel(r_relay_id_t channel_id, bool energize)
 
     return err;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Toggles one relay channel output.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Relay_ToggleChannel(r_relay_id_t channel_id)
 {
@@ -263,6 +287,10 @@ fsp_err_t R_APP_Relay_ToggleChannel(r_relay_id_t channel_id)
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Pulses one relay channel for duration_ms.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_PulseChannel(r_relay_id_t channel_id, uint32_t duration_ms)
 {
     fsp_err_t err;
@@ -280,6 +308,10 @@ fsp_err_t R_APP_Relay_PulseChannel(r_relay_id_t channel_id, uint32_t duration_ms
 
     return err;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Applies state_mask to the channels selected by update_mask.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Relay_SetMask(uint32_t state_mask, uint32_t update_mask)
 {
@@ -299,6 +331,10 @@ fsp_err_t R_APP_Relay_SetMask(uint32_t state_mask, uint32_t update_mask)
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Energizes all relay channels.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_AllOn(void)
 {
     fsp_err_t err;
@@ -316,6 +352,10 @@ fsp_err_t R_APP_Relay_AllOn(void)
 
     return err;
 }
+
+/*******************************************************************************************************************//**
+ * @brief De-energizes all relay channels.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Relay_AllOff(void)
 {
@@ -335,6 +375,10 @@ fsp_err_t R_APP_Relay_AllOff(void)
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Enables or disables the relay auto-test sequencer.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Relay_SetAutoTest(bool enable)
 {
     if (R_APP_RELAY_STATE_READY != g_r_app_relay.state)
@@ -352,6 +396,10 @@ fsp_err_t R_APP_Relay_SetAutoTest(bool enable)
 
     return FSP_SUCCESS;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns the cached relay controller state.
+ **********************************************************************************************************************/
 
 r_app_relay_state_t R_APP_Relay_GetState(void)
 {

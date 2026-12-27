@@ -74,6 +74,10 @@ static void demo_usb_handle_line(char const * const p_line, bool truncated)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Demo entry point: initializes USB CDC and echoes diagnostic text.
+ **********************************************************************************************************************/
+
 void R_DEMO_Usb_Run(void)
 {
     fsp_err_t                err;

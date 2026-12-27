@@ -1067,6 +1067,10 @@ static void genie_feed_byte(uint8_t transport, uint8_t port, uint8_t byte)
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Initializes GENIE parsers and opens the RS485 and USB transports (either may fail non-fatally).
+ **********************************************************************************************************************/
+
 bool R_APP_Genie_Init(void)
 {
     r_app_rs485_cfg_t rs485_cfg;
@@ -1109,6 +1113,10 @@ bool R_APP_Genie_Init(void)
               s_genie.rs485_up ? 1U : 0U, s_genie.usb_up ? 1U : 0U, s_genie.live ? 1U : 0U);
     return s_genie.live;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Polls the RS485/USB transports, feeds bytes to the parsers and services completed frames.
+ **********************************************************************************************************************/
 
 void R_APP_Genie_Process(uint32_t elapsed_ms)
 {
@@ -1201,6 +1209,10 @@ void R_APP_Genie_Process(uint32_t elapsed_ms)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Copies GENIE transport/controller status into p_status.
+ **********************************************************************************************************************/
+
 void R_APP_Genie_GetStatus(r_app_genie_status_t * p_status)
 {
     r_app_snapshot_t const * snap;
@@ -1228,10 +1240,18 @@ void R_APP_Genie_GetStatus(r_app_genie_status_t * p_status)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Enables or disables GENIE secret mode.
+ **********************************************************************************************************************/
+
 void R_APP_Genie_SetSecretMode(bool secret)
 {
     s_genie.secret = secret;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns whether GENIE secret mode is active.
+ **********************************************************************************************************************/
 
 bool R_APP_Genie_IsSecretMode(void)
 {
@@ -1361,6 +1381,10 @@ static bool genie_encoder_roundtrip(void)
     return (done && (1U == s_test_frames) && (2U == s_test_len) &&
             (0 == memcmp(s_test_buf, "%4", 2U)));
 }
+
+/*******************************************************************************************************************//**
+ * @brief Runs GENIE dispatcher/encoder self-tests.
+ **********************************************************************************************************************/
 
 bool R_APP_Genie_SelfTest(void)
 {

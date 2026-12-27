@@ -42,6 +42,10 @@ static void r_wdt_ext_pulse(void)
 /***********************************************************************************************************************
  * Public functions
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Drives WDT_EN/WDT_CLK low (watchdog disabled) and clears service state.
+ **********************************************************************************************************************/
+
 void R_WDT_EXT_Init(void)
 {
     /* [D2-WDT-001] Disable WDT until the application runtime is fully initialized. */
@@ -51,6 +55,10 @@ void R_WDT_EXT_Init(void)
     s_last_kick_ms = s_tick_ms;
     s_kick_count   = 0U;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Enables the external watchdog (WDT_EN high) and kicks it immediately.
+ **********************************************************************************************************************/
 
 void R_WDT_EXT_Enable(void)
 {
@@ -66,12 +74,20 @@ void R_WDT_EXT_Enable(void)
     r_wdt_ext_pulse(); /* Start the watchdog window with a clean edge. */
 }
 
+/*******************************************************************************************************************//**
+ * @brief Disables the external watchdog (both pins low).
+ **********************************************************************************************************************/
+
 void R_WDT_EXT_Disable(void)
 {
     (void) R_IOPORT_PinWrite(&g_ioport_ctrl, WDT_EN_Pin, BSP_IO_LEVEL_LOW);
     (void) R_IOPORT_PinWrite(&g_ioport_ctrl, WDT_CLK_Pin, BSP_IO_LEVEL_LOW);
     s_enabled = false;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Kicks the external watchdog when the 50 ms service period has elapsed.
+ **********************************************************************************************************************/
 
 void R_WDT_EXT_Service(void)
 {
@@ -82,6 +98,10 @@ void R_WDT_EXT_Service(void)
     r_wdt_ext_pulse();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Forces an immediate watchdog kick, rate-limited to 5 ms spacing.
+ **********************************************************************************************************************/
+
 void R_WDT_EXT_KickNow(void)
 {
     if ((!s_enabled) || ((uint32_t) (s_tick_ms - s_last_kick_ms) < R_WDT_EXT_KICK_GUARD_MS))
@@ -91,15 +111,27 @@ void R_WDT_EXT_KickNow(void)
     r_wdt_ext_pulse();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Advances the 1 ms software tick (called from SysTick).
+ **********************************************************************************************************************/
+
 void R_WDT_EXT_TickIsr(void)
 {
     s_tick_ms++;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns true while the external watchdog is enabled.
+ **********************************************************************************************************************/
+
 bool R_WDT_EXT_IsEnabled(void)
 {
     return s_enabled;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns the total number of watchdog kicks since init.
+ **********************************************************************************************************************/
 
 uint32_t R_WDT_EXT_GetKickCount(void)
 {

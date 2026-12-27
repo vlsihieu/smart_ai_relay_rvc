@@ -1,6 +1,9 @@
 /***********************************************************************************************************************
- * File Name    : common_utils.h
- * Description  : Contains macros, data structures and functions used  common to the EP
+ * @file common_utils.h
+ * @brief Common macros, data structures and functions shared by the EP demo (Renesas template copy).
+ * @details NOTE: a second, divergent copy exists at src/platform/inc/common_utils.h; include
+ * resolution picks this copy for most translation units today - consolidate the two copies before
+ * relying on macros that differ between them (APP_PRINT/APP_ERR_PRINT/APP_ERR_TRAP variants).
  ***********************************************************************************************************************/
 /***********************************************************************************************************************
 * Copyright (c) 2020 - 2024 Renesas Electronics Corporation and/or its affiliates

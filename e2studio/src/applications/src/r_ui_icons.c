@@ -773,6 +773,10 @@ static const r_ui_icon_desc_t s_ui_icons[R_UI_ICON_COUNT] =
     { g_ui_icon_user_24, 24U, 24U }
 };
 
+/*******************************************************************************************************************//**
+ * @brief Returns the descriptor for an icon ID.
+ **********************************************************************************************************************/
+
 r_ui_icon_desc_t const * R_UI_Icons_Get(r_ui_icon_t icon)
 {
     if ((uint32_t) icon >= (uint32_t) R_UI_ICON_COUNT)

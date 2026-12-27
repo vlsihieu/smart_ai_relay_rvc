@@ -165,6 +165,10 @@ cjm410_status_t R_CJM410_SVC_Close(void)
     return (CJM410_STATUS_OK == status) ? CJM410_STATUS_OK : status;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns true when the CJM410 service is initialized and the driver is ready.
+ **********************************************************************************************************************/
+
 bool R_CJM410_SVC_IsReady(void)
 {
     return (!g_r_cjm410_svc_port.initializing) &&
@@ -172,10 +176,18 @@ bool R_CJM410_SVC_IsReady(void)
            g_r_cjm410_svc_port.driver.initialized;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns true while the module is in transparent data mode.
+ **********************************************************************************************************************/
+
 bool R_CJM410_SVC_IsTransparent(void)
 {
     return R_CJM410_SVC_IsReady() && g_r_cjm410_svc_port.driver.transparent_mode;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns the CJM410 driver handle owned by the service.
+ **********************************************************************************************************************/
 
 cjm410_t * R_CJM410_SVC_GetDriver(void)
 {
@@ -300,6 +312,10 @@ cjm410_status_t R_CJM410_SVC_ConnectStation(char const * const p_ssid,
     return status;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Puts the module into AT command mode through the service.
+ **********************************************************************************************************************/
+
 cjm410_status_t R_CJM410_SVC_EnterCommandMode(void)
 {
     cjm410_status_t status;
@@ -313,6 +329,10 @@ cjm410_status_t R_CJM410_SVC_EnterCommandMode(void)
     r_cjm410_svc_record_status(status);
     return status;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Puts the module into transparent data mode through the service.
+ **********************************************************************************************************************/
 
 cjm410_status_t R_CJM410_SVC_EnterTransparentMode(void)
 {

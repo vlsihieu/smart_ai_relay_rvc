@@ -502,6 +502,10 @@ static bool storage_build_job_record(r_app_snapshot_t * snap, uint32_t target)
 /***********************************************************************************************************************
  * Public functions
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Computes CRC-32 (IEEE 802.3) over data.
+ **********************************************************************************************************************/
+
 uint32_t R_APP_Storage_Crc32(uint8_t const * data, uint32_t length)
 {
     uint32_t crc = 0xFFFFFFFFUL;
@@ -522,6 +526,10 @@ uint32_t R_APP_Storage_Crc32(uint8_t const * data, uint32_t length)
     }
     return ~crc;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Validates a program blob fields and ranges (no flash access).
+ **********************************************************************************************************************/
 
 bool R_APP_Storage_ValidateProgramBlob(r_app_storage_program_blob_t const * blob)
 {
@@ -573,6 +581,10 @@ bool R_APP_Storage_ValidateProgramBlob(r_app_storage_program_blob_t const * blob
     return true;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Validates a settings blob fields and ranges (no flash access).
+ **********************************************************************************************************************/
+
 bool R_APP_Storage_ValidateSettingsBlob(r_app_storage_settings_blob_t const * blob)
 {
     uint32_t i;
@@ -594,6 +606,10 @@ bool R_APP_Storage_ValidateSettingsBlob(r_app_storage_settings_blob_t const * bl
     }
     return true;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Opens Data Flash, scans the A/B slots and publishes storage status into the snapshot.
+ **********************************************************************************************************************/
 
 void R_APP_Storage_Init(r_app_snapshot_t * snap)
 {
@@ -641,6 +657,10 @@ void R_APP_Storage_Init(r_app_snapshot_t * snap)
               (NULL != snap) ? snap->save_status : "-");
 }
 
+/*******************************************************************************************************************//**
+ * @brief Starts a non-blocking save job for the target record group.
+ **********************************************************************************************************************/
+
 r_app_storage_result_t R_APP_Storage_StartSave(r_app_snapshot_t * snap, uint32_t target)
 {
     if ((NULL == snap) || (!snap->storage_ready) || (!s_flash_ready))
@@ -661,6 +681,10 @@ r_app_storage_result_t R_APP_Storage_StartSave(r_app_snapshot_t * snap, uint32_t
     }
     return R_APP_STORAGE_OK;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Advances the active save job by one block (erase/write/verify).
+ **********************************************************************************************************************/
 
 r_app_storage_result_t R_APP_Storage_Process(r_app_snapshot_t * snap, uint32_t * p_target)
 {
@@ -772,10 +796,18 @@ r_app_storage_result_t R_APP_Storage_Process(r_app_snapshot_t * snap, uint32_t *
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns true while a save job is active.
+ **********************************************************************************************************************/
+
 bool R_APP_Storage_IsBusy(void)
 {
     return s_job.active;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Loads the highest valid Program/Settings records into the snapshot.
+ **********************************************************************************************************************/
 
 r_app_storage_result_t R_APP_Storage_Load(r_app_snapshot_t * snap)
 {
@@ -849,6 +881,10 @@ r_app_storage_result_t R_APP_Storage_Load(r_app_snapshot_t * snap)
     return R_APP_STORAGE_OK;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Boot-time restore of saved records (compiled defaults when none is valid).
+ **********************************************************************************************************************/
+
 r_app_storage_result_t R_APP_Storage_BootLoad(r_app_snapshot_t * snap)
 {
     r_app_storage_result_t res;
@@ -865,6 +901,10 @@ r_app_storage_result_t R_APP_Storage_BootLoad(r_app_snapshot_t * snap)
     }
     return res;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Erases all Program/Settings slots (both groups, A and B).
+ **********************************************************************************************************************/
 
 r_app_storage_result_t R_APP_Storage_FactoryClear(r_app_snapshot_t * snap)
 {

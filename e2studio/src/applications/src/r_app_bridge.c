@@ -42,6 +42,10 @@ static r_app_bridge_rt_t g_r_app_bridge = {0};
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Initializes the USB-to-RS485 bridge app controller (defaults when p_cfg is NULL).
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Bridge_Init(r_bridge_svc_cfg_t const * const p_cfg)
 {
     fsp_err_t err;
@@ -69,6 +73,10 @@ fsp_err_t R_APP_Bridge_Init(r_bridge_svc_cfg_t const * const p_cfg)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Closes the bridge service and marks the controller closed.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Bridge_Close(void)
 {
     fsp_err_t err;
@@ -83,6 +91,10 @@ fsp_err_t R_APP_Bridge_Close(void)
 
     return err;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Pumps bytes between USB CDC and RS485 for one period and refreshes status.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Bridge_Process(uint32_t elapsed_ms, r_bridge_svc_status_t * const p_status)
 {
@@ -115,6 +127,10 @@ fsp_err_t R_APP_Bridge_Process(uint32_t elapsed_ms, r_bridge_svc_status_t * cons
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Reinitializes the bridge service after a transport fault.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Bridge_Recover(void)
 {
     fsp_err_t err;
@@ -140,6 +156,10 @@ fsp_err_t R_APP_Bridge_Recover(void)
 
     return FSP_SUCCESS;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Enables or disables byte forwarding.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Bridge_SetEnabled(bool enabled)
 {
@@ -168,6 +188,10 @@ fsp_err_t R_APP_Bridge_SetEnabled(bool enabled)
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Selects the USB CDC port used by the bridge.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Bridge_SetPort(r_usb_cdc_port_t port)
 {
     fsp_err_t err;
@@ -190,6 +214,10 @@ fsp_err_t R_APP_Bridge_SetPort(r_usb_cdc_port_t port)
 
     return err;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Sets the bridge forwarding direction.
+ **********************************************************************************************************************/
 
 fsp_err_t R_APP_Bridge_SetDirection(r_bridge_svc_dir_t direction)
 {
@@ -214,6 +242,10 @@ fsp_err_t R_APP_Bridge_SetDirection(r_bridge_svc_dir_t direction)
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Drains pending bytes in both bridge directions.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Bridge_Flush(void)
 {
     if (R_APP_BRIDGE_STATE_UNINITIALIZED == g_r_app_bridge.state)
@@ -229,6 +261,10 @@ fsp_err_t R_APP_Bridge_Flush(void)
     return R_BRIDGE_SVC_Flush();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Copies the bridge status snapshot into p_status.
+ **********************************************************************************************************************/
+
 fsp_err_t R_APP_Bridge_GetStatus(r_bridge_svc_status_t * const p_status)
 {
     if (R_APP_BRIDGE_STATE_UNINITIALIZED == g_r_app_bridge.state)
@@ -238,6 +274,10 @@ fsp_err_t R_APP_Bridge_GetStatus(r_bridge_svc_status_t * const p_status)
 
     return R_BRIDGE_SVC_GetStatus(p_status);
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns the cached bridge controller state.
+ **********************************************************************************************************************/
 
 r_app_bridge_state_t R_APP_Bridge_GetState(void)
 {

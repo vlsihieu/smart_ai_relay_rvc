@@ -37,6 +37,10 @@ uint8_t R_GENIE_Proto_Checksum(uint8_t const * payload, uint16_t length)
     return (uint8_t) (sum & 0xFFU);
 }
 
+/*******************************************************************************************************************//**
+ * @brief Converts an ASCII hex character to its nibble value (-1 when invalid).
+ **********************************************************************************************************************/
+
 int32_t R_GENIE_Proto_HexNibble(uint8_t ascii)
 {
     if ((ascii >= (uint8_t) '0') && (ascii <= (uint8_t) '9'))
@@ -53,6 +57,10 @@ int32_t R_GENIE_Proto_HexNibble(uint8_t ascii)
     }
     return -1;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Converts a nibble value to its ASCII hex character.
+ **********************************************************************************************************************/
 
 uint8_t R_GENIE_Proto_HexChar(uint8_t nibble)
 {
@@ -104,6 +112,10 @@ uint16_t R_GENIE_Proto_EncodeResponse(uint8_t *       p_buf,
 {
     return R_GENIE_Proto_EncodeFrame(p_buf, capacity, R_GENIE_PROTO_PREFIX_RESPONSE, p_body, body_length);
 }
+
+/*******************************************************************************************************************//**
+ * @brief Encodes a GENIE error frame into p_buf; returns frame length (0 on failure).
+ **********************************************************************************************************************/
 
 uint16_t R_GENIE_Proto_EncodeError(uint8_t * p_buf, uint16_t capacity, uint8_t error_code)
 {

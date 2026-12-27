@@ -991,6 +991,10 @@ static void engine_evaluate_schedule(r_app_snapshot_t * snap)
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Initializes engine runtime state (rules, timers, schedules) from the snapshot.
+ **********************************************************************************************************************/
+
 void R_APP_Engine_Init(r_app_snapshot_t * snap)
 {
     uint32_t r;
@@ -1071,6 +1075,10 @@ void R_APP_Engine_Init(r_app_snapshot_t * snap)
     snap->ai_rule_relay_mask  = 0U;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Evaluates AI rules, weekly schedules and retentive persistence for one elapsed period.
+ **********************************************************************************************************************/
+
 void R_APP_Engine_Tick(r_app_snapshot_t * snap, bool clock_changed, uint32_t elapsed_ms)
 {
     if (NULL == snap)
@@ -1106,6 +1114,10 @@ void R_APP_Engine_Tick(r_app_snapshot_t * snap, bool clock_changed, uint32_t ela
         }
     }
 }
+
+/*******************************************************************************************************************//**
+ * @brief Applies a manual relay on/off request honouring the safety interlock.
+ **********************************************************************************************************************/
 
 r_app_op_result_t R_APP_Engine_RelayManual(r_app_snapshot_t * snap, uint8_t channel, bool on)
 {
@@ -1163,6 +1175,10 @@ r_app_op_result_t R_APP_Engine_RelayManual(r_app_snapshot_t * snap, uint8_t chan
     return applied ? R_APP_OP_OK : R_APP_OP_HW_FAIL;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Starts (or retriggers) a timed relay pulse through the engine arbiter.
+ **********************************************************************************************************************/
+
 r_app_op_result_t R_APP_Engine_RelayPulse(r_app_snapshot_t * snap, uint8_t channel, uint32_t duration_ms)
 {
     uint8_t  bit;
@@ -1215,6 +1231,10 @@ r_app_op_result_t R_APP_Engine_RelayPulse(r_app_snapshot_t * snap, uint8_t chann
     return R_APP_OP_OK;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Sets one relay safe-state bit in the snapshot safe mask.
+ **********************************************************************************************************************/
+
 r_app_op_result_t R_APP_Engine_RelaySafeSet(r_app_snapshot_t * snap, uint8_t channel, bool safe_on)
 {
     uint8_t bit;
@@ -1244,6 +1264,10 @@ r_app_op_result_t R_APP_Engine_RelaySafeSet(r_app_snapshot_t * snap, uint8_t cha
 
     return R_APP_OP_OK;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Activates/releases global safe mode and drives outputs to the safe mask.
+ **********************************************************************************************************************/
 
 r_app_op_result_t R_APP_Engine_SafetySet(r_app_snapshot_t * snap, bool active)
 {
@@ -1329,6 +1353,10 @@ r_app_op_result_t R_APP_Engine_SafetySet(r_app_snapshot_t * snap, bool active)
     return ok ? R_APP_OP_OK : R_APP_OP_HW_FAIL;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Starts a program when enabled and its AI dependency is satisfied.
+ **********************************************************************************************************************/
+
 r_app_op_result_t R_APP_Engine_ProgramStart(r_app_snapshot_t * snap, uint8_t index, bool ai_ready)
 {
     r_program_info_t * prog;
@@ -1403,6 +1431,10 @@ r_app_op_result_t R_APP_Engine_ProgramStart(r_app_snapshot_t * snap, uint8_t ind
     return applied ? R_APP_OP_OK : R_APP_OP_HW_FAIL;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Stops a running program with the given reason text.
+ **********************************************************************************************************************/
+
 r_app_op_result_t R_APP_Engine_ProgramStop(r_app_snapshot_t * snap, uint8_t index, char const * reason)
 {
     r_program_info_t * prog;
@@ -1451,6 +1483,10 @@ r_app_op_result_t R_APP_Engine_ProgramStop(r_app_snapshot_t * snap, uint8_t inde
     return applied ? R_APP_OP_OK : R_APP_OP_HW_FAIL;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Toggles a program enabled flag in the snapshot.
+ **********************************************************************************************************************/
+
 void R_APP_Engine_ProgramToggleEnable(r_app_snapshot_t * snap, uint8_t index)
 {
     r_program_info_t * prog;
@@ -1480,6 +1516,10 @@ void R_APP_Engine_ProgramToggleEnable(r_app_snapshot_t * snap, uint8_t index)
         prog->reason[0] = '\0';
     }
 }
+
+/*******************************************************************************************************************//**
+ * @brief Stops all AI-dependent programs (e.g. on AI connection loss).
+ **********************************************************************************************************************/
 
 void R_APP_Engine_StopAiPrograms(r_app_snapshot_t * snap, char const * reason)
 {
@@ -1575,6 +1615,10 @@ void R_APP_Engine_ScheduleSet(r_app_snapshot_t * snap,
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Runs pure-logic self-tests for the PLC compare/AND helpers.
+ **********************************************************************************************************************/
+
 bool R_APP_Engine_SelfTest(void)
 {
     static r_app_snapshot_t snap;
@@ -1604,6 +1648,10 @@ bool R_APP_Engine_SelfTest(void)
     ok = ok && engine_and_inputs_ok(&snap, &rule);
     return ok;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Resets volatile rule counters/timers and persists the cleared retentive state.
+ **********************************************************************************************************************/
 
 void R_APP_Engine_RuleRuntimeReset(void)
 {

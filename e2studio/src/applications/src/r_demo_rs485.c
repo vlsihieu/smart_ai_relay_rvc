@@ -76,6 +76,10 @@ static void demo_rs485_send_text(char const * const p_text)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Demo entry point: initializes RS485 and runs the diagnostic traffic loop.
+ **********************************************************************************************************************/
+
 void R_DEMO_Rs485_Run(void)
 {
     fsp_err_t               err;

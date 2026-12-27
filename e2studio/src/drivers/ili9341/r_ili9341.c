@@ -70,6 +70,10 @@ static volatile bool        g_r_ili9341_async_busy = false;
 #if defined(__GNUC__)
 __attribute__((weak))
 #endif
+/*******************************************************************************************************************//**
+ * @brief Weak no-op default of the panel-init wait hook (see header); applications override it.
+ **********************************************************************************************************************/
+
 void R_ILI9341_WaitHook(void)
 {
     /* Default no-op; the application may override this hook. */
@@ -1192,6 +1196,10 @@ fsp_err_t R_ILI9341_WriteRawStreamAsync(uint8_t const * const p_raw_bytes,
     return FSP_ERR_UNSUPPORTED;
 #endif
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns true while an asynchronous pixel transfer is in flight.
+ **********************************************************************************************************************/
 
 bool R_ILI9341_IsAsyncBusy(void)
 {

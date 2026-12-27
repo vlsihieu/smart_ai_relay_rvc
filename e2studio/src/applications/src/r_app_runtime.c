@@ -128,15 +128,27 @@ static void runtime_service_watchdogs_from_wait(void)
 }
 
 /* Strong overrides of the weak driver wait hooks (see r_husky.h / r_rtc.h). */
+/*******************************************************************************************************************//**
+ * @brief Strong override of the weak HuskyLens wait hook: services both watchdogs during blocking UART waits.
+ **********************************************************************************************************************/
+
 void R_HUSKY_WaitHook(void)
 {
     runtime_service_watchdogs_from_wait();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Strong override of the weak RTC wait hook: services both watchdogs during blocking I2C waits.
+ **********************************************************************************************************************/
+
 void R_RTC_WaitHook(void)
 {
     runtime_service_watchdogs_from_wait();
 }
+
+/*******************************************************************************************************************//**
+ * @brief Strong override of the weak ILI9341 wait hook: services both watchdogs during panel init delays.
+ **********************************************************************************************************************/
 
 void R_ILI9341_WaitHook(void)
 {
@@ -1794,6 +1806,10 @@ static bool runtime_service_inits(void)
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Bootstraps snapshot/storage, display+LVGL, services and GENIE, then enables the external watchdog.
+ **********************************************************************************************************************/
+
 bool R_APP_Runtime_Init(void)
 {
     fsp_err_t err;
@@ -1891,6 +1907,10 @@ bool R_APP_Runtime_Init(void)
     R_UI_Adapter_Refresh();
     return true;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Runs one 5 ms cooperative iteration (commands, storage job, transports, services, AI/RTC, engine, LVGL).
+ **********************************************************************************************************************/
 
 void R_APP_Runtime_Loop5ms(void)
 {
@@ -2048,6 +2068,10 @@ void R_APP_Runtime_Loop5ms(void)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Queues a UI/runtime command for the next loop iteration (false when full or uninitialized).
+ **********************************************************************************************************************/
+
 bool R_APP_Runtime_PostCommand(r_app_cmd_t cmd, uint32_t arg)
 {
     r_app_cmd_item_t * item;
@@ -2077,10 +2101,18 @@ bool R_APP_Runtime_PostCommand(r_app_cmd_t cmd, uint32_t arg)
     return true;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns a read-only pointer to the runtime snapshot.
+ **********************************************************************************************************************/
+
 r_app_snapshot_t const * R_APP_Runtime_GetSnapshot(void)
 {
     return &s_snap;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns and clears pending physical-button actions collected by the runtime.
+ **********************************************************************************************************************/
 
 uint32_t R_APP_Runtime_ConsumeButtonActions(void)
 {
@@ -2090,6 +2122,10 @@ uint32_t R_APP_Runtime_ConsumeButtonActions(void)
     return actions;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Shows a transient footer toast message in the snapshot.
+ **********************************************************************************************************************/
+
 void R_APP_Runtime_ShowToast(char const * msg)
 {
     if (NULL != msg)
@@ -2097,6 +2133,10 @@ void R_APP_Runtime_ShowToast(char const * msg)
         runtime_set_toast(msg);
     }
 }
+
+/*******************************************************************************************************************//**
+ * @brief Stages a date/time value for the next RTC_SET command.
+ **********************************************************************************************************************/
 
 bool R_APP_Runtime_StageDateTime(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute)
 {
@@ -2115,6 +2155,10 @@ bool R_APP_Runtime_StageDateTime(uint16_t year, uint8_t month, uint8_t day, uint
     return true;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Selects the program index shown in the UI.
+ **********************************************************************************************************************/
+
 bool R_APP_Runtime_SelectProgram(uint8_t index)
 {
     if ((0U == s_snap.prog_count) || (index >= s_snap.prog_count) || (index >= R_APP_MAX_PROGRAMS))
@@ -2125,6 +2169,10 @@ bool R_APP_Runtime_SelectProgram(uint8_t index)
     s_snap.prog_selected = index;
     return true;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Selects the AI module index shown in the UI.
+ **********************************************************************************************************************/
 
 bool R_APP_Runtime_SelectAi(uint8_t index)
 {

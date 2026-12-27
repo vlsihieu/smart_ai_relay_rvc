@@ -51,6 +51,10 @@ volatile app_error_record_t g_app_last_error =
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Converts an FSP error code to its symbolic name string.
+ **********************************************************************************************************************/
+
 char const * App_Error_ToString(fsp_err_t err)
 {
     switch (err)
@@ -71,6 +75,10 @@ char const * App_Error_ToString(fsp_err_t err)
         default:                       return "FSP_ERR_UNKNOWN";
     }
 }
+
+/*******************************************************************************************************************//**
+ * @brief Returns the module name string for a module ID.
+ **********************************************************************************************************************/
 
 char const * App_Error_ModuleName(app_module_id_t module_id)
 {
@@ -126,6 +134,10 @@ void App_Error_Trap(app_module_id_t module_id,
     APP_ERR_TRAP(err);
 }
 
+/*******************************************************************************************************************//**
+ * @brief Copies the last recorded error record into p_record.
+ **********************************************************************************************************************/
+
 void App_Error_GetLast(app_error_record_t * const p_record)
 {
     if (NULL == p_record)
@@ -139,6 +151,10 @@ void App_Error_GetLast(app_error_record_t * const p_record)
     p_record->total_count = g_app_last_error.total_count;
     p_record->p_file      = g_app_last_error.p_file;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Clears the last recorded error record.
+ **********************************************************************************************************************/
 
 void App_Error_Clear(void)
 {

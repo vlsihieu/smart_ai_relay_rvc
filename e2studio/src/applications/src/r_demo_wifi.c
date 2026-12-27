@@ -45,6 +45,10 @@ static void demo_wifi_log_diag(void)
               (unsigned int) diag.uart_open_err);
 }
 
+/*******************************************************************************************************************//**
+ * @brief Demo entry point: brings up the CJM410 Wi-Fi module and reports network state.
+ **********************************************************************************************************************/
+
 void R_DEMO_Wifi_Run(void)
 {
     cjm410_status_t        status;

@@ -306,6 +306,10 @@ static void lvgl_port_touch_read(lv_indev_drv_t * p_drv, lv_indev_data_t * p_dat
 #endif
 }
 
+/*******************************************************************************************************************//**
+ * @brief Initializes LVGL, registers display/input drivers, loads the EEZ UI and starts the 1 ms SysTick.
+ **********************************************************************************************************************/
+
 void lvgl_port_init(void)
 {
     uint32_t i;
@@ -356,6 +360,10 @@ void lvgl_port_init(void)
 #endif
 }
 
+/*******************************************************************************************************************//**
+ * @brief Runs the LVGL task handler for one loop iteration (watchdogs serviced inside).
+ **********************************************************************************************************************/
+
 void lvgl_port_handler(uint32_t elapsed_ms)
 {
     if (!g_lvgl_systick_ok)
@@ -366,10 +374,18 @@ void lvgl_port_handler(uint32_t elapsed_ms)
     (void) lv_task_handler();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns the current LVGL tick in milliseconds.
+ **********************************************************************************************************************/
+
 uint32_t lvgl_port_get_tick_ms(void)
 {
     return (uint32_t) lv_tick_get();
 }
+
+/*******************************************************************************************************************//**
+ * @brief Delays for the given milliseconds (WFI-based while SysTick runs).
+ **********************************************************************************************************************/
 
 void lvgl_port_delay_ms(uint32_t ms)
 {

@@ -48,6 +48,10 @@ static bool                  g_r_relay_opened = false;
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Opens the relay driver with p_cfg and applies the initial output mask.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_Open(r_relay_cfg_t const * const p_cfg)
 {
     fsp_err_t err;
@@ -104,6 +108,10 @@ fsp_err_t R_RELAY_Open(r_relay_cfg_t const * const p_cfg)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Deinitializes relay outputs to their inactive level and clears driver state.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_Close(void)
 {
     fsp_err_t first_err = FSP_SUCCESS;
@@ -154,6 +162,10 @@ fsp_err_t R_RELAY_Close(void)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Advances the anti-chatter dwell timers by elapsed_ms.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_Process(uint32_t elapsed_ms)
 {
     uint32_t index;
@@ -178,6 +190,10 @@ fsp_err_t R_RELAY_Process(uint32_t elapsed_ms)
 
     return FSP_SUCCESS;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Writes one relay channel, honouring anti-chatter dwell (FSP_ERR_IN_USE when too soon).
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_Write(r_relay_id_t channel_id, bool energize)
 {
@@ -221,6 +237,10 @@ fsp_err_t R_RELAY_Write(r_relay_id_t channel_id, bool energize)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Toggles one relay channel output (dwell applies).
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_Toggle(r_relay_id_t channel_id)
 {
     if (!g_r_relay_opened)
@@ -236,6 +256,10 @@ fsp_err_t R_RELAY_Toggle(r_relay_id_t channel_id)
     /* [RRELAY-CR-013] Invert state via R_RELAY_Write(). */
     return R_RELAY_Write(channel_id, !g_r_relay_runtime[(uint32_t) channel_id].energized);
 }
+
+/*******************************************************************************************************************//**
+ * @brief Atomically applies state_mask to update_mask channels with dwell pre-check and rollback.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_WriteMask(uint32_t state_mask, uint32_t update_mask)
 {
@@ -324,10 +348,18 @@ fsp_err_t R_RELAY_WriteMask(uint32_t state_mask, uint32_t update_mask)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Energizes all relay channels.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_AllOn(void)
 {
     return R_RELAY_WriteMask(R_RELAY_ALL_MASK, R_RELAY_ALL_MASK);
 }
+
+/*******************************************************************************************************************//**
+ * @brief De-energizes all relay channels, bypassing dwell (fail-safe).
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_AllOff(void)
 {
@@ -368,6 +400,10 @@ fsp_err_t R_RELAY_AllOff(void)
     return first_err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Reads back the logical state of one relay channel.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_Read(r_relay_id_t channel_id, bool * const p_energized)
 {
     if (!g_r_relay_opened)
@@ -385,6 +421,10 @@ fsp_err_t R_RELAY_Read(r_relay_id_t channel_id, bool * const p_energized)
 
     return FSP_SUCCESS;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Reads back the logical state mask of all relay channels.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_ReadMask(uint32_t * const p_state_mask)
 {

@@ -72,6 +72,10 @@ static bool                  g_r_relay_svc_opened = false;
  * Public functions
  **********************************************************************************************************************/
 
+/*******************************************************************************************************************//**
+ * @brief Opens the relay service/driver and applies the initial mask.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_Init(void)
 {
     fsp_err_t err;
@@ -95,6 +99,10 @@ fsp_err_t R_RELAY_SVC_Init(void)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Closes the relay service and the underlying driver.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_Close(void)
 {
     if (!g_r_relay_svc_opened)
@@ -108,10 +116,18 @@ fsp_err_t R_RELAY_SVC_Close(void)
     return R_RELAY_Close();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns true when the relay service is open.
+ **********************************************************************************************************************/
+
 bool R_RELAY_SVC_IsReady(void)
 {
     return g_r_relay_svc_opened;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Advances pulses and dwell timers and refreshes relay status.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_SVC_Process(uint32_t elapsed_ms, r_relay_svc_status_t * const p_status)
 {
@@ -181,6 +197,10 @@ fsp_err_t R_RELAY_SVC_Process(uint32_t elapsed_ms, r_relay_svc_status_t * const 
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Executes a relay service request (on/off/toggle/pulse/mask).
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_Execute(r_relay_svc_request_t const * const p_request)
 {
     if (!g_r_relay_svc_opened)
@@ -206,6 +226,10 @@ fsp_err_t R_RELAY_SVC_Execute(r_relay_svc_request_t const * const p_request)
         default:                         return FSP_ERR_INVALID_ARGUMENT;
     }
 }
+
+/*******************************************************************************************************************//**
+ * @brief Sets one relay channel on/off and cancels its pending pulse.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_SVC_SetChannel(r_relay_id_t channel_id, bool energize)
 {
@@ -239,6 +263,10 @@ fsp_err_t R_RELAY_SVC_SetChannel(r_relay_id_t channel_id, bool energize)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Toggles one relay channel through the service.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_ToggleChannel(r_relay_id_t channel_id)
 {
     fsp_err_t err;
@@ -270,6 +298,10 @@ fsp_err_t R_RELAY_SVC_ToggleChannel(r_relay_id_t channel_id)
 
     return FSP_SUCCESS;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Starts a timed pulse on one relay channel.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_SVC_PulseChannel(r_relay_id_t channel_id, uint32_t duration_ms)
 {
@@ -312,6 +344,10 @@ fsp_err_t R_RELAY_SVC_PulseChannel(r_relay_id_t channel_id, uint32_t duration_ms
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Applies a mask through the service (cancels pulses on changed channels).
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_SetMask(uint32_t state_mask, uint32_t update_mask)
 {
     fsp_err_t err;
@@ -339,10 +375,18 @@ fsp_err_t R_RELAY_SVC_SetMask(uint32_t state_mask, uint32_t update_mask)
     return FSP_SUCCESS;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Energizes all relay channels through the service.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_AllOn(void)
 {
     return R_RELAY_SVC_SetMask(R_RELAY_ALL_MASK, R_RELAY_ALL_MASK);
 }
+
+/*******************************************************************************************************************//**
+ * @brief De-energizes all relay channels through the service.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_SVC_AllOff(void)
 {
@@ -366,6 +410,10 @@ fsp_err_t R_RELAY_SVC_AllOff(void)
     return err;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns the logical energized state of one relay channel.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_IsEnergized(r_relay_id_t channel_id, bool * const p_energized)
 {
     if (!g_r_relay_svc_opened)
@@ -376,6 +424,10 @@ fsp_err_t R_RELAY_SVC_IsEnergized(r_relay_id_t channel_id, bool * const p_energi
     return R_RELAY_Read(channel_id, p_energized);
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns the logical active relay mask.
+ **********************************************************************************************************************/
+
 fsp_err_t R_RELAY_SVC_GetMask(uint32_t * const p_active_mask)
 {
     if (!g_r_relay_svc_opened)
@@ -385,6 +437,10 @@ fsp_err_t R_RELAY_SVC_GetMask(uint32_t * const p_active_mask)
 
     return R_RELAY_ReadMask(p_active_mask);
 }
+
+/*******************************************************************************************************************//**
+ * @brief Copies the relay service status snapshot into p_status.
+ **********************************************************************************************************************/
 
 fsp_err_t R_RELAY_SVC_GetStatus(r_relay_svc_status_t * const p_status)
 {

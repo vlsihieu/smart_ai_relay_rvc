@@ -122,6 +122,10 @@ static char const * cjm410_socket_name(cjm410_socket_protocol_t protocol);
  * @param[out] p_config  Driver configuration object. NULL is accepted and produces no operation.
  **********************************************************************************************************************/
 /* [ID: FNC-WIFI-001] Load default CJM410 timing parameters */
+/*******************************************************************************************************************//**
+ * @brief Fills p_config with driver defaults.
+ **********************************************************************************************************************/
+
 void cjm410_config_default(cjm410_config_t * p_config)
 {
     if (NULL != p_config)
@@ -223,6 +227,10 @@ cjm410_status_t cjm410_init(cjm410_t * p_driver,
  * @retval CJM410_STATUS_NOT_READY   Driver is not initialized.
  * @retval CJM410_STATUS_BUSY        Foreground AT command is active.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Deinitializes the driver and releases the UART transport.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_deinit(cjm410_t * p_driver)
 {
     if (NULL == p_driver)
@@ -250,6 +258,10 @@ cjm410_status_t cjm410_deinit(cjm410_t * p_driver)
 }
 
 /* [RCJM410-CR-005] [ID: FNC-WIFI-003] Assert CHIP_PWD_L hardware reset and wait for boot */
+/*******************************************************************************************************************//**
+ * @brief Pulses the module reset line and waits for recovery.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_hardware_reset(cjm410_t * p_driver)
 {
     cjm410_status_t status;
@@ -468,6 +480,10 @@ cjm410_status_t cjm410_execute(cjm410_t * p_driver,
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
 /* [RCJM410-CR-007] [ID: FNC-WIFI-005] Poll asynchronous UART bytes when idle */
+/*******************************************************************************************************************//**
+ * @brief Advances the CJM410 state machine (AT replies, network state) by one step.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_process(cjm410_t * p_driver)
 {
     uint8_t buffer[32];
@@ -624,6 +640,10 @@ cjm410_status_t cjm410_auto_probe(cjm410_t * p_driver,
  * @return The last decoded CJM410 AT error, or CJM410_AT_ERROR_UNKNOWN when p_driver is NULL.
  **********************************************************************************************************************/
 /* [ID: FNC-WIFI-007] Return decoded CJM410 +err code (-1..-4) */
+/*******************************************************************************************************************//**
+ * @brief Returns the last AT command error recorded by the driver.
+ **********************************************************************************************************************/
+
 cjm410_at_error_t cjm410_last_at_error_get(cjm410_t const * p_driver)
 {
     return (NULL != p_driver) ? p_driver->last_at_error : CJM410_AT_ERROR_UNKNOWN;
@@ -738,6 +758,10 @@ cjm410_status_t cjm410_response_payload_get(char const * p_response,
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
 /* [RCJM410-CR-010] [ID: FNC-WIFI-009] Switch from transparent data mode to AT command mode */
+/*******************************************************************************************************************//**
+ * @brief Switches the module from transparent data mode to AT command mode.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_enter_command_mode(cjm410_t * p_driver)
 {
     if ((NULL == p_driver) || !p_driver->initialized)
@@ -776,6 +800,10 @@ cjm410_status_t cjm410_enter_command_mode(cjm410_t * p_driver)
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
 /* [ID: FNC-WIFI-010] Switch from AT command mode to transparent mode via ATO= */
+/*******************************************************************************************************************//**
+ * @brief Switches the module from AT command mode to transparent data mode.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_enter_transparent_mode(cjm410_t * p_driver)
 {
     static uint8_t const ato_command[] = {'A','T','O','=','\r','\n'};
@@ -1063,6 +1091,10 @@ cjm410_status_t cjm410_scan(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Disconnects the current network/link session.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_disconnect(cjm410_t * p_driver)
 {
     return cjm410_execute(p_driver, "AT+WD=", NULL, 0U, 0U);
@@ -1076,6 +1108,10 @@ cjm410_status_t cjm410_disconnect(cjm410_t * p_driver)
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Starts WPS provisioning on the module.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_start_wps(cjm410_t * p_driver)
 {
     return cjm410_execute(p_driver, "AT+WPS=", NULL, 0U, CJM410_NETWORK_COMMAND_TIMEOUT_MS);
@@ -1594,6 +1630,10 @@ cjm410_status_t cjm410_set_static_ip(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Enables or disables the DHCP client.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_set_dhcp_client(cjm410_t * p_driver, bool enabled)
 {
     return cjm410_execute_format(p_driver,
@@ -1612,6 +1652,10 @@ cjm410_status_t cjm410_set_dhcp_client(cjm410_t * p_driver, bool enabled)
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Starts the DHCP client negotiation.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_start_dhcp(cjm410_t * p_driver)
 {
     return cjm410_set_dhcp_client(p_driver, true);
@@ -1699,6 +1743,10 @@ cjm410_status_t cjm410_set_tcp_client(cjm410_t * p_driver,
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
 /* [ID: FNC-WIFI-017] Configure TCP server listening port (AT+NTCPS) */
+/*******************************************************************************************************************//**
+ * @brief Configures the TCP server listen port.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_set_tcp_server(cjm410_t * p_driver, uint16_t port)
 {
     if (0U == port)
@@ -1740,6 +1788,10 @@ cjm410_status_t cjm410_set_udp_client(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Configures the UDP server listen port.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_set_udp_server(cjm410_t * p_driver, uint16_t port)
 {
     if (0U == port)
@@ -1890,6 +1942,10 @@ cjm410_status_t cjm410_mqtt_configure(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Disconnects the MQTT client session.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_mqtt_disconnect(cjm410_t * p_driver)
 {
     return cjm410_execute(p_driver, "AT+MQTTDISC=", NULL, 0U, 0U);
@@ -2049,6 +2105,10 @@ cjm410_status_t cjm410_http_connect(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Disconnects one HTTP client connection.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_http_disconnect(cjm410_t * p_driver, uint8_t client_index)
 {
     if ((client_index < 1U) || (client_index > 4U))
@@ -2207,6 +2267,10 @@ cjm410_status_t cjm410_http_set_body(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Enables or disables SNTP time synchronization.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_sntp_enable(cjm410_t * p_driver, bool enabled)
 {
     return cjm410_execute_format(p_driver, NULL, 0U, 0U,
@@ -2359,6 +2423,10 @@ cjm410_status_t cjm410_set_hsuart_config(cjm410_t * p_driver,
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Enables or disables module debug output.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_set_debug_output(cjm410_t * p_driver, bool enabled)
 {
     return cjm410_execute_format(p_driver, NULL, 0U, 0U,
@@ -2373,6 +2441,10 @@ cjm410_status_t cjm410_set_debug_output(cjm410_t * p_driver, bool enabled)
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Persists the current module configuration to NVRAM.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_save(cjm410_t * p_driver)
 {
     return cjm410_execute(p_driver, "AT+SAVE=", NULL, 0U, 0U);
@@ -2386,6 +2458,10 @@ cjm410_status_t cjm410_save(cjm410_t * p_driver)
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Issues a software reset to the module.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_reset(cjm410_t * p_driver)
 {
     return cjm410_execute_reboot(p_driver, "AT+RST=");
@@ -2400,6 +2476,10 @@ cjm410_status_t cjm410_reset(cjm410_t * p_driver)
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
 /* [ID: FNC-WIFI-022] Save settings to flash and reboot module (AT+APPLY=) */
+/*******************************************************************************************************************//**
+ * @brief Applies pending configuration to the radio link.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_apply(cjm410_t * p_driver)
 {
     return cjm410_execute_reboot(p_driver, "AT+APPLY=");
@@ -2413,6 +2493,10 @@ cjm410_status_t cjm410_apply(cjm410_t * p_driver)
  * @retval CJM410_STATUS_OK Operation completed successfully.
  * @return A validation, state, transport, timeout, protocol, overflow, unsupported-command, or module AT error.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Restores module factory default configuration.
+ **********************************************************************************************************************/
+
 cjm410_status_t cjm410_restore_factory_defaults(cjm410_t * p_driver)
 {
     return cjm410_execute_reboot(p_driver, "AT+DEF=");
@@ -2476,6 +2560,10 @@ cjm410_status_t cjm410_get_rssi(cjm410_t * p_driver,
  *
  * @return Pointer to a constant readable string.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Returns the name string for a CJM410 status code.
+ **********************************************************************************************************************/
+
 char const * cjm410_status_string(cjm410_status_t status)
 {
     switch (status)
@@ -2501,6 +2589,10 @@ char const * cjm410_status_string(cjm410_status_t status)
  *
  * @return Pointer to a constant readable string.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Returns the name string for a CJM410 profile.
+ **********************************************************************************************************************/
+
 char const * cjm410_profile_string(cjm410_profile_t profile)
 {
     switch (profile)
@@ -2519,6 +2611,10 @@ char const * cjm410_profile_string(cjm410_profile_t profile)
  *
  * @return Pointer to a constant readable string.
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Returns the name string for a CJM410 AT error code.
+ **********************************************************************************************************************/
+
 char const * cjm410_at_error_string(cjm410_at_error_t error)
 {
     switch (error)

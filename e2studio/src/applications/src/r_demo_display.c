@@ -123,6 +123,10 @@ static void demo_display_draw_button(uint16_t fill_color, uint32_t hits)
     (void) R_DISPLAY_SVC_DrawText(label, text_x, text_y, R_ILI9341_COLOR_WHITE, R_DEMO_DISPLAY_BTN_FONT_SIZE, fill_color);
 }
 
+/*******************************************************************************************************************//**
+ * @brief Demo entry point: initializes panel/touch and runs the display diagnostic loop.
+ **********************************************************************************************************************/
+
 void R_DEMO_Display_Run(void)
 {
     fsp_err_t                    err;

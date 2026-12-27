@@ -317,6 +317,10 @@ static void lcdtest_dc_path_test(void)
     lcdtest_phase_log_reg("MADCTL read /0B", 0x0BU);
 }
 
+/*******************************************************************************************************************//**
+ * @brief Diagnostic entry point: cycles panel controllers/resolutions to identify the fitted TFT.
+ **********************************************************************************************************************/
+
 void R_DEMO_LcdTest_Run(void)
 {
     uint32_t phase;

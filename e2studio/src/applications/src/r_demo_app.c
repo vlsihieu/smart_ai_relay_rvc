@@ -44,6 +44,10 @@ static void demo_app_halt(void)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Demo entry point: runs the full Smart AI Relay application (runtime init + 5 ms loop).
+ **********************************************************************************************************************/
+
 void R_DEMO_App_Run(void)
 {
     if (!R_APP_Runtime_Init())

@@ -48,6 +48,10 @@ static bool r_storage_flash_hoco_start(void)
 /***********************************************************************************************************************
  * Public functions
  **********************************************************************************************************************/
+/*******************************************************************************************************************//**
+ * @brief Starts HOCO if stopped, opens the flash HP driver and marks the backend ready.
+ **********************************************************************************************************************/
+
 bool R_STORAGE_FLASH_Open(void)
 {
     fsp_err_t err;
@@ -74,6 +78,10 @@ bool R_STORAGE_FLASH_Open(void)
     return true;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Closes the flash HP driver (no-op when not ready).
+ **********************************************************************************************************************/
+
 void R_STORAGE_FLASH_Close(void)
 {
     if (s_ready)
@@ -83,10 +91,18 @@ void R_STORAGE_FLASH_Close(void)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Returns true when the Data Flash backend is open.
+ **********************************************************************************************************************/
+
 bool R_STORAGE_FLASH_IsReady(void)
 {
     return s_ready;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Copies length bytes from a Data Flash offset into p_dst.
+ **********************************************************************************************************************/
 
 bool R_STORAGE_FLASH_Read(uint32_t offset, void * p_dst, uint32_t length)
 {
@@ -102,6 +118,10 @@ bool R_STORAGE_FLASH_Read(uint32_t offset, void * p_dst, uint32_t length)
     (void) memcpy(p_dst, (void const *) (uintptr_t) addr, (size_t) length);
     return true;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Erases one Data Flash block at offset and kicks both watchdogs.
+ **********************************************************************************************************************/
 
 bool R_STORAGE_FLASH_EraseBlock(uint32_t offset)
 {
@@ -125,6 +145,10 @@ bool R_STORAGE_FLASH_EraseBlock(uint32_t offset)
     (void) R_SYS_SVC_WdtRefreshForce();
     return true;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Writes one chunk (at most one block) at offset and kicks both watchdogs.
+ **********************************************************************************************************************/
 
 bool R_STORAGE_FLASH_WriteChunk(uint32_t offset, void const * p_src, uint32_t length)
 {
@@ -155,6 +179,10 @@ bool R_STORAGE_FLASH_WriteChunk(uint32_t offset, void const * p_src, uint32_t le
     return true;
 }
 
+/*******************************************************************************************************************//**
+ * @brief Erases length bytes starting at offset, one block at a time.
+ **********************************************************************************************************************/
+
 bool R_STORAGE_FLASH_Erase(uint32_t offset, uint32_t length)
 {
     if ((!s_ready) || (length == 0U) ||
@@ -176,6 +204,10 @@ bool R_STORAGE_FLASH_Erase(uint32_t offset, uint32_t length)
 
     return true;
 }
+
+/*******************************************************************************************************************//**
+ * @brief Writes length bytes at offset, one block-sized chunk at a time.
+ **********************************************************************************************************************/
 
 bool R_STORAGE_FLASH_Write(uint32_t offset, void const * p_src, uint32_t length)
 {

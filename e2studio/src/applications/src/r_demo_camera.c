@@ -80,6 +80,10 @@ static void demo_camera_init_or_retry(void)
     }
 }
 
+/*******************************************************************************************************************//**
+ * @brief Demo entry point: probes the HuskyLens, then loops querying detections.
+ **********************************************************************************************************************/
+
 void R_DEMO_Camera_Run(void)
 {
     r_husky_status_t        status;

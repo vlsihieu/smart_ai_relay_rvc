@@ -7070,6 +7070,10 @@ static void ui_apply_siemens_theme(void)
     APP_PRINT("[UI] Siemens light theme applied\r\n");
 }
 
+/*******************************************************************************************************************//**
+ * @brief Binds status bars/inputs, creates the dynamic screens, applies the theme and loads HOME.
+ **********************************************************************************************************************/
+
 void R_UI_Adapter_Init(void)
 {
     if (s_initialized)
@@ -7149,6 +7153,10 @@ void R_UI_Adapter_Init(void)
     R_UI_Adapter_Refresh();
 }
 
+/*******************************************************************************************************************//**
+ * @brief Refreshes status bars and the active screen labels from the snapshot (on-change only).
+ **********************************************************************************************************************/
+
 void R_UI_Adapter_Refresh(void)
 {
     r_app_snapshot_t const * s;
@@ -7224,6 +7232,10 @@ void R_UI_Adapter_Refresh(void)
         default: break;
     }
 }
+
+/*******************************************************************************************************************//**
+ * @brief Consumes physical-button actions into navigation/selection (touch comes via LVGL events).
+ **********************************************************************************************************************/
 
 void R_UI_Adapter_ProcessInput(void)
 {
