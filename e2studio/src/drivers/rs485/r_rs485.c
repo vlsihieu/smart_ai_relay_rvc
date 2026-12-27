@@ -46,6 +46,9 @@ static volatile uint16_t g_r_rs485_tx_tail      = 0U;
 static volatile uint16_t g_r_rs485_tx_in_flight = 0U;
 
 static volatile bool     g_r_rs485_tx_busy       = false;
+/* Monotonic count of TX failures/aborts so a blocking waiter detects only errors that occur during its own
+ * wait instead of racing on a shared boolean cleared by other callers. */
+static volatile uint32_t g_r_rs485_tx_error_count = 0U;
 static volatile bool     g_r_rs485_tx_wdg_armed  = false;
 static volatile uint32_t g_r_rs485_tx_start_ms   = 0U;
 static volatile uint32_t g_r_rs485_tx_timeout_ms = R_RS485_TX_WATCHDOG_MARGIN_MS;
@@ -55,7 +58,12 @@ static baud_setting_t    g_r_rs485_pending_baud_cfg;
 static uint32_t          g_r_rs485_pending_baud_val = 0U;
 
 static r_rs485_stats_t   g_r_rs485_stats;
+static r_rs485_line_format_t g_r_rs485_line_format;
 static bool              g_r_rs485_initialized = false;
+
+/* Persistent UART configuration passed to FSP: r_sci_uart keeps the p_cfg pointer (p_ctrl->p_cfg),
+ * so the configuration must outlive R_SCI_UART_Open() and every later FSP call. */
+static uart_cfg_t        g_r_rs485_runtime_cfg;
 
 /*******************************************************************************************************************//**
  * @addtogroup R_RS485
@@ -94,6 +102,7 @@ fsp_err_t R_RS485_Init(void)
     g_r_rs485_tx_tail          = 0U;
     g_r_rs485_tx_in_flight     = 0U;
     g_r_rs485_tx_busy          = false;
+    g_r_rs485_tx_error_count   = 0U;
     g_r_rs485_tx_wdg_armed     = false;
     g_r_rs485_tx_start_ms      = 0U;
     g_r_rs485_tx_timeout_ms    = R_RS485_TX_WATCHDOG_MARGIN_MS;
@@ -101,8 +110,13 @@ fsp_err_t R_RS485_Init(void)
     g_r_rs485_pending_baud_val = 0U;
     memset(&g_r_rs485_stats, 0, sizeof(g_r_rs485_stats));
     g_r_rs485_stats.current_baudrate = R_RS485_DEFAULT_BAUDRATE;
+    g_r_rs485_line_format.baudrate   = R_RS485_DEFAULT_BAUDRATE;
+    g_r_rs485_line_format.data_bits  = R_RS485_DATA_BITS_8;
+    g_r_rs485_line_format.parity     = R_RS485_PARITY_NONE;
+    g_r_rs485_line_format.stop_bits  = R_RS485_STOP_BITS_1;
 
-    err = R_SCI_UART_Open(&R_RS485_UART_CTRL, &R_RS485_UART_CFG);
+    g_r_rs485_runtime_cfg = R_RS485_UART_CFG;
+    err = R_SCI_UART_Open(&R_RS485_UART_CTRL, &g_r_rs485_runtime_cfg);
 
     if (FSP_SUCCESS != err)
     {
@@ -238,6 +252,170 @@ fsp_err_t R_RS485_SetBaudRate(uint32_t baud_rate)
 }
 
 /*******************************************************************************************************************//**
+ * @brief Applies a full UART line format (baud + data bits + parity + stop bits).
+ * @req RRS485-CR-008
+ *
+ * @details Frame-format changes (data bits/parity/stop) cannot be applied by the FSP SCI driver at runtime,
+ * so they are applied by closing and reopening the UART with a persistent runtime copy of the generated
+ * configuration (FSP stores the p_cfg pointer, so it must outlive the call; TX must be idle, otherwise
+ * FSP_ERR_IN_USE). The active runtime baudrate is re-applied after reopening, then any requested baudrate
+ * change is applied via R_RS485_SetBaudRate(). If reopening fails, the previous configuration and baudrate
+ * are restored best-effort.
+ **********************************************************************************************************************/
+fsp_err_t R_RS485_SetLineFormat(r_rs485_line_format_t const * const p_format)
+{
+    uart_cfg_t prev_cfg;
+    uart_cfg_t next_cfg;
+    bool       fmt_changed;
+    fsp_err_t  err;
+
+    if (!g_r_rs485_initialized)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    if (NULL == p_format)
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    if ((p_format->baudrate < R_RS485_MIN_BAUDRATE) || (p_format->baudrate > R_RS485_MAX_BAUDRATE) ||
+        ((R_RS485_DATA_BITS_7 != p_format->data_bits) && (R_RS485_DATA_BITS_8 != p_format->data_bits)) ||
+        ((R_RS485_PARITY_NONE != p_format->parity) && (R_RS485_PARITY_ODD != p_format->parity) &&
+         (R_RS485_PARITY_EVEN != p_format->parity)) ||
+        ((R_RS485_STOP_BITS_1 != p_format->stop_bits) && (R_RS485_STOP_BITS_2 != p_format->stop_bits)))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    fmt_changed = (g_r_rs485_line_format.data_bits != p_format->data_bits) ||
+                  (g_r_rs485_line_format.parity != p_format->parity) ||
+                  (g_r_rs485_line_format.stop_bits != p_format->stop_bits);
+
+    if (fmt_changed)
+    {
+        if (g_r_rs485_tx_busy)
+        {
+            return FSP_ERR_IN_USE;
+        }
+
+        prev_cfg              = g_r_rs485_runtime_cfg;
+        next_cfg              = prev_cfg;
+        next_cfg.data_bits    = (R_RS485_DATA_BITS_7 == p_format->data_bits) ? UART_DATA_BITS_7 : UART_DATA_BITS_8;
+        next_cfg.stop_bits    = (R_RS485_STOP_BITS_2 == p_format->stop_bits) ? UART_STOP_BITS_2 : UART_STOP_BITS_1;
+        next_cfg.parity       = (R_RS485_PARITY_ODD == p_format->parity) ? UART_PARITY_ODD :
+                                (R_RS485_PARITY_EVEN == p_format->parity) ? UART_PARITY_EVEN : UART_PARITY_OFF;
+
+        err = R_SCI_UART_Close(&R_RS485_UART_CTRL);
+        if (FSP_SUCCESS != err)
+        {
+            return err;
+        }
+
+        g_r_rs485_runtime_cfg = next_cfg;
+        err = R_SCI_UART_Open(&R_RS485_UART_CTRL, &g_r_rs485_runtime_cfg);
+        if (FSP_SUCCESS != err)
+        {
+            /* Restore the previous frame format and baudrate on the persistent configuration. */
+            g_r_rs485_runtime_cfg = prev_cfg;
+            (void) R_SCI_UART_Open(&R_RS485_UART_CTRL, &g_r_rs485_runtime_cfg);
+            (void) R_RS485_SetBaudRate(g_r_rs485_stats.current_baudrate);
+            return err;
+        }
+
+        /* Re-opening loaded the generated default baud setting; re-apply the active runtime baudrate. */
+        err = R_RS485_SetBaudRate(g_r_rs485_stats.current_baudrate);
+        if (FSP_SUCCESS != err)
+        {
+            return err;
+        }
+    }
+
+    if (p_format->baudrate != g_r_rs485_stats.current_baudrate)
+    {
+        err = R_RS485_SetBaudRate(p_format->baudrate);
+        if (FSP_SUCCESS != err)
+        {
+            return err;
+        }
+    }
+
+    g_r_rs485_line_format = *p_format;
+
+    return FSP_SUCCESS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Returns the line format most recently applied by R_RS485_SetLineFormat() (or the Init defaults).
+ * @req RRS485-CR-008
+ **********************************************************************************************************************/
+fsp_err_t R_RS485_GetLineFormat(r_rs485_line_format_t * const p_format)
+{
+    if (NULL == p_format)
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    if (!g_r_rs485_initialized)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    *p_format = g_r_rs485_line_format;
+
+    return FSP_SUCCESS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Drives an RS485 break condition (TXD held LOW) for duration_ms, then restores UART pin muxing.
+ * @req RRS485-CR-008
+ *
+ * @details FSP SCI UART exposes no break API, so the TXD pin is temporarily re-muxed to a GPIO output LOW
+ * (with DE asserted) and restored to its peripheral function afterwards. Thread context only: this blocks
+ * for the break duration. Returns FSP_ERR_IN_USE while a transmission is active so callers can defer it.
+ **********************************************************************************************************************/
+fsp_err_t R_RS485_SendBreak(uint16_t duration_ms)
+{
+    fsp_err_t err;
+
+    if (!g_r_rs485_initialized)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+
+    if (0U == duration_ms)
+    {
+        return FSP_SUCCESS;
+    }
+
+    if (g_r_rs485_tx_busy)
+    {
+        return FSP_ERR_IN_USE;
+    }
+
+    r_rs485_set_direction_tx();
+
+    err = R_IOPORT_PinCfg(&g_ioport_ctrl,
+                          R_RS485_TXD_PIN,
+                          (uint32_t) IOPORT_CFG_PORT_DIRECTION_OUTPUT | (uint32_t) IOPORT_CFG_PORT_OUTPUT_LOW);
+    if (FSP_SUCCESS != err)
+    {
+        r_rs485_set_direction_rx();
+        return err;
+    }
+
+    R_BSP_SoftwareDelay(duration_ms, BSP_DELAY_UNITS_MILLISECONDS);
+
+    err = R_IOPORT_PinCfg(&g_ioport_ctrl,
+                          R_RS485_TXD_PIN,
+                          (uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN |
+                          (uint32_t) R_RS485_TXD_PIN_MUX);
+    r_rs485_set_direction_rx();
+
+    return err;
+}
+
+/*******************************************************************************************************************//**
  * @brief Atomically enqueues bytes into TX ring buffer and kicks UART transmission if idle.
  * @req RRS485-CR-009, RRS485-CR-010
  **********************************************************************************************************************/
@@ -322,6 +500,7 @@ fsp_err_t R_RS485_WriteBlocking(uint8_t const * const p_data,
     fsp_err_t err;
     uint32_t  elapsed_ms = 0U;
     uint32_t  sub_us     = 0U;
+    uint32_t  error_count_before = g_r_rs485_tx_error_count;
 
     err = R_RS485_WriteAsync(p_data, length);
     if (FSP_SUCCESS != err)
@@ -329,6 +508,7 @@ fsp_err_t R_RS485_WriteBlocking(uint8_t const * const p_data,
         return err;
     }
 
+    /* timeout_ms == 0U: non-blocking enqueue only; caller owns completion polling via R_RS485_IsTxBusy(). */
     if (0U == timeout_ms)
     {
         return FSP_SUCCESS;
@@ -364,6 +544,12 @@ fsp_err_t R_RS485_WriteBlocking(uint8_t const * const p_data,
             sub_us -= 1000U;
             elapsed_ms++;
         }
+    }
+
+    /* A chunk aborted mid-transfer (watchdog/kick failure) must not be reported as success. */
+    if (g_r_rs485_tx_error_count != error_count_before)
+    {
+        return FSP_ERR_ABORTED;
     }
 
     /* Apply any pending baudrate immediately once blocking TX completes. */
@@ -403,8 +589,11 @@ uint32_t R_RS485_TxFreeSpace(void)
 }
 
 /*******************************************************************************************************************//**
- * @brief Aborts active UART TX, flushes TX ring buffer, and restores transceiver DE/RE to RX.
+ * @brief Aborts any active UART TX, flushes the entire TX ring buffer, and restores transceiver DE/RE to RX.
  * @req RRS485-CR-012
+ *
+ * @note This is a hard recovery (also used by the TX watchdog, R_RS485_WriteBlocking timeout, and
+ *       R_RS485_FlushTx): queued-but-unsent bytes are discarded, not just the frame currently on the wire.
  **********************************************************************************************************************/
 fsp_err_t R_RS485_AbortTx(void)
 {
@@ -420,6 +609,7 @@ fsp_err_t R_RS485_AbortTx(void)
 
     if (g_r_rs485_tx_busy)
     {
+        g_r_rs485_tx_error_count++;
         err = R_SCI_UART_Abort(&R_RS485_UART_CTRL, UART_DIR_TX);
     }
 
@@ -590,7 +780,8 @@ void rs485_uart_callback(uart_callback_args_t * p_args)
             /* Continue with next queued chunk or release DE immediately if queue is empty. */
             if (FSP_SUCCESS != r_rs485_kick_next_tx_unlocked())
             {
-                g_r_rs485_tx_tail = g_r_rs485_tx_head;
+                g_r_rs485_tx_error_count++;
+                g_r_rs485_tx_tail  = g_r_rs485_tx_head;
             }
             break;
         }
@@ -725,6 +916,7 @@ static fsp_err_t r_rs485_kick_next_tx_unlocked(void)
     err = R_SCI_UART_Write(&R_RS485_UART_CTRL, &g_r_rs485_tx_buf[tail], chunk_len);
     if (FSP_SUCCESS != err)
     {
+        g_r_rs485_tx_error_count++;
         g_r_rs485_tx_in_flight = 0U;
         g_r_rs485_tx_busy      = false;
         g_r_rs485_tx_wdg_armed = false;

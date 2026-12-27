@@ -79,6 +79,11 @@ fsp_err_t         R_APP_Usb_SendRaw(r_usb_cdc_port_t port,
                                     uint8_t const * const p_data,
                                     uint32_t length,
                                     uint32_t * const p_written);
+/** D1-PROTO-004: drain raw RX bytes tapped during R_APP_Usb_Process() (call Process first). Used by GENIE. */
+fsp_err_t         R_APP_Usb_ReadRaw(r_usb_cdc_port_t port,
+                                    uint8_t * const p_buf,
+                                    uint32_t max_len,
+                                    uint32_t * const p_read);
 bool              R_APP_Usb_IsPortConnected(r_usb_cdc_port_t port);
 r_app_usb_state_t R_APP_Usb_GetState(void);
 

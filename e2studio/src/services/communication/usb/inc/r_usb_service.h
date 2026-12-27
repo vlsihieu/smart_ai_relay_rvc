@@ -36,6 +36,16 @@ extern "C" {
  **********************************************************************************************************************/
 
 /**
+ * @brief Per-port ownership mode enabling simultaneous CLI (Port A) + External Raw Bridge (Port B).
+ * @req RBRIDGE-CR-005
+ */
+typedef enum e_r_usb_svc_port_mode
+{
+    R_USB_SVC_PORT_MODE_CLI_LINE     = 0U, /**< Managed by R_USB_SVC (CR/LF line framing & callbacks). */
+    R_USB_SVC_PORT_MODE_EXTERNAL_RAW = 1U  /**< Claimed by external service (e.g., R_BRIDGE_SVC); RX untouched. */
+} r_usb_svc_port_mode_t;
+
+/**
  * @brief Bitmask-encoded per-port event flags reported by R_USB_SVC_Process().
  * @req RUSB-CR-020, RUSB-CR-022
  */
@@ -73,6 +83,8 @@ fsp_err_t R_USB_SVC_Init(void);
 fsp_err_t R_USB_SVC_Close(void);
 bool      R_USB_SVC_IsReady(void);
 bool      R_USB_SVC_IsPortReady(r_usb_cdc_port_t port);
+fsp_err_t R_USB_SVC_SetPortMode(r_usb_cdc_port_t port, r_usb_svc_port_mode_t mode);
+fsp_err_t R_USB_SVC_GetPortMode(r_usb_cdc_port_t port, r_usb_svc_port_mode_t * const p_mode);
 
 fsp_err_t R_USB_SVC_Process(uint32_t elapsed_ms,
                             r_usb_svc_port_event_t p_port_events[R_USB_CDC_PORT_COUNT]);

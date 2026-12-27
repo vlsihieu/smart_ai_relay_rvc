@@ -232,6 +232,23 @@ fsp_err_t R_APP_Usb_SendRaw(r_usb_cdc_port_t port,
 }
 
 /*******************************************************************************************************************//**
+ * @brief Drains raw RX bytes tapped by R_USB_SVC during R_APP_Usb_Process() (binary protocols, e.g. GENIE).
+ * @req RUSB-CR-029, D1-PROTO-004
+ **********************************************************************************************************************/
+fsp_err_t R_APP_Usb_ReadRaw(r_usb_cdc_port_t port,
+                            uint8_t * const p_buf,
+                            uint32_t max_len,
+                            uint32_t * const p_read)
+{
+    if (R_APP_USB_STATE_READY != g_r_app_usb.state)
+    {
+        return (R_APP_USB_STATE_UNINITIALIZED == g_r_app_usb.state) ? FSP_ERR_NOT_OPEN : FSP_ERR_ABORTED;
+    }
+
+    return R_USB_SVC_ReadRaw(port, p_buf, max_len, p_read);
+}
+
+/*******************************************************************************************************************//**
  * @brief Returns true if the specified USB CDC port is connected and ready.
  * @req RUSB-CR-029
  **********************************************************************************************************************/

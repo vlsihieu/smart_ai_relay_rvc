@@ -1,0 +1,70 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build RA6M5 (make all)",
+            "type": "shell",
+            "command": "make",
+            "args": [
+                "all",
+                "-j8"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/Debug",
+                "env": {
+                    "PATH": "C:\\Users\\hieuk\\Documents\\MCAL_Project\\00_Compiler\\GCC_102\\bin;C:\\chocolatey\\chocolatey\\bin;${env:PATH}"
+                }
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "Clean RA6M5 (make clean)",
+            "type": "shell",
+            "command": "make",
+            "args": [
+                "clean"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/Debug",
+                "env": {
+                    "PATH": "C:\\Users\\hieuk\\Documents\\MCAL_Project\\00_Compiler\\GCC_102\\bin;C:\\chocolatey\\chocolatey\\bin;${env:PATH}"
+                }
+            },
+            "group": "none",
+            "problemMatcher": []
+        },
+        {
+            "label": "Flash RA6M5 (J-Link, .hex)",
+            "type": "shell",
+            "command": "C:\\Program Files\\SEGGER\\JLink_V924a\\JLink.exe",
+            "args": [
+                "-device",
+                "R7FA6M5BH",
+                "-if",
+                "SWD",
+                "-speed",
+                "4000",
+                "-autoconnect",
+                "1",
+                "-CommandFile",
+                "${workspaceFolder}/.vscode/flash.jlink"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "none",
+            "problemMatcher": []
+        }
+    ]
+}

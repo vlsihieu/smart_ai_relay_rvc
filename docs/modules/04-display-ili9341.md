@@ -59,7 +59,8 @@ The LVGL display/input port (module 10) sits **on top** of this module and reuse
 | `R_ILI9341_BURST_MAX_SIZE` | 512 B | Max stack burst buffer (256 pixels/chunk) |
 | `R_ILI9341_SPI_TIMEOUT_LOOPS` | 5 000 000 | Base spin-wait budget (now scaled by transfer length — BUG-001) |
 | `R_TOUCH_SAMPLE_COUNT` | 7 | Samples per coordinate (trimmed mean: drop 2 low + 2 high) |
-| Touch calibration | `X: ((240 − raw/273) − 13) × 1.16`, `Y: ((raw/204) − 15) × 1.16` | Factory constants in `r_touch.h`; valid for one rotation/mounting only (OPEN-009) |
+| Touch calibration | `X: ((240 − raw/273) − 13) × 1.16`, `Y: ((raw/204) − 15) × 1.16` | Legacy compiled fallback in `r_touch.h`; used when no valid runtime calibration is stored |
+| Runtime touch calibration | 4-corner affine (`ax,bx,cx,ay,by,cy`, CRC-32) at Data Flash `0x08001800` | Reserved 64-byte block after app storage slots (`0x08000000..0x080017FF`); created via Settings > Display / Touch > Calibrate Touch. RAM latest transform, loaded at boot before LVGL starts |
 
 ## 5. Software interface (main entry points)
 
@@ -79,12 +80,20 @@ uint16_t  R_ILI9341_GetWidth(void);  uint16_t R_ILI9341_GetHeight(void);
 /* r_touch */
 uint16_t  R_TOUCH_ReadRaw(void);
 void      R_TOUCH_WriteCmd(uint8_t command);
-uint8_t   R_TOUCH_ReadCoordinates(uint16_t p_coordinates[2]);
+uint8_t   R_TOUCH_ReadRawCoordinates(uint16_t p_raw[2]);       // 7-sample filtered raw pair, no transform
+uint8_t   R_TOUCH_ReadCoordinates(uint16_t p_coordinates[2]);  // affine calibration if valid, else legacy
 uint8_t   R_TOUCH_IsPressed(void);
+bool      R_TOUCH_CalibrationApply(uint16_t const p_raw[4][2], uint16_t const p_target[4][2]);
+bool      R_TOUCH_CalibrationSave(void);                       // erase + write + readback verify at 0x08001800
+bool      R_TOUCH_CalibrationLoad(void);                       // boot restore, CRC/version/magic validated
+bool      R_TOUCH_CalibrationClear(void);                      // erase stored block, fall back to legacy
+void      R_TOUCH_CalibrationReset(void);
+bool      R_TOUCH_CalibrationIsCustom(void);
 ```
 
-Service layer (`R_DISPLAY_SVC_Init/SetRotation/Clear/DrawRect/DrawText/DrawImage/TouchProcess`) wraps the above
-and is what the integrator calls at boot (rotation = horizontal, black fill).
+Service layer (`R_DISPLAY_SVC_Init/SetRotation/Clear/DrawRect/DrawText/DrawImage/BlitRgb565/TouchProcess`) wraps the above
+and is what the integrator calls at boot (rotation = horizontal, black fill). `BlitRgb565` streams an already
+byte-swapped RGB565 block without per-pixel conversion; it is the fast path used by the LVGL flush callback.
 
 ## 6. Operation
 
@@ -96,7 +105,11 @@ and is what the integrator calls at boot (rotation = horizontal, black fill).
    then spins with a bounded, length-scaled timeout. On timeout it now **closes the SPI instance** so the
    peripheral, flags and the caller's (possibly stack) buffer all end up consistent (BUG-001).
 4. **Touch readout:** check IRQ → CS LOW → per sample write command (`0x90` Y / `0xD0` X), shift in 16 clocks,
-   re-check IRQ; trimmed mean of 7 samples, then calibration transform. All loops are bounded.
+   re-check IRQ; trimmed mean of 7 samples, then affine calibration (if stored/loaded) or the legacy transform.
+   `R_TOUCH_CalibrationApply()` solves a 4-corner affine map that handles axis swap/inversion and rejects collapsed
+   samples; the test mode reuses `R_TOUCH_ReadCoordinates()` to draw a tracking dot. All loops are bounded.
+5. **Boot restore:** `R_APP_Runtime_Init()` calls `R_TOUCH_CalibrationLoad()` after storage init and display service
+   init, before `lvgl_port_init()`, so the first LVGL touch read already uses the stored transform.
 
 ## 7. Error handling
 
@@ -109,5 +122,34 @@ and is what the integrator calls at boot (rotation = horizontal, black fill).
 
 - OPEN-010: backlight pin absent — confirm the module's BL jumper to VCC.
 - OPEN-011: confirm panel is on the SPI0 pin group P700–P702.
-- OPEN-009: touch calibration constants are for one mounting/rotation; recalibrate on the bench (4 corners).
+- OPEN-009: touch calibration constants are for one mounting/rotation. Runtime 4-corner calibration is now
+  available from Settings > Display / Touch (`Calibrate Touch`, targets at `(16,16),(303,16),(16,223),(303,223)`),
+  can be cleared/reset, and persists to Data Flash `0x08001800` (magic `0x4C414354`, version 2, CRC-32). Boot falls
+  back to the compiled legacy transform when the record is absent/invalid. Real-board 4-corner accuracy and
+  save/reboot load still require TEST-HW-003 confirmation.
 - TEST-HW-002: verify RGB vs BGR bit (`0x08` in MADCTL) with pure red/green fills.
+
+## 9. Multi-panel support (2026-12-24)
+
+The driver (`src/drivers/ili9341/r_ili9341.c`, family driver despite the name) supports six controllers:
+ILI9341 (2.8" 320x240), ST7789 (2.4" 240x320 portrait-native), ILI9488 (3.5" 480x320 RGB666),
+ST7796/ILI9486/HX8357D (3.5" 480x320 RGB565). Selection is build-time via `R_LCD_PANEL_SELECT` in
+`r_app_config.h` (mapped 1:1 to `R_LCD_CTRL_*`); `R_LCD_AUTO_DETECT=1` additionally refines
+ILI9341/ILI9488/ST7796 from ID reads, while ST7789/ILI9486/HX8357D are macro-selected only (their ID
+registers are unreliable/shared). Compile-time `R_ILI9341_SCREEN_WIDTH/HEIGHT` follow the preset
+(ST7789 uses the same 320x240 landscape logical frame via MADCTL rotation), so the display service and
+LVGL port scale correctly per panel. To identify an unknown 3.2" module, flash `APP_DEMO_LCDTEST`: the
+probe cycles all six controllers as solid colors (RED/GREEN/BLUE/YELLOW/MAGENTA/CYAN). The APP boot log
+prints the detected controller, size and preset. New-controller init sequences are best-effort from public
+references (TFT_eSPI-class) and need per-panel HW confirmation (TEST-HW-002 also covers RGB/BGR).
+
+## 10. Design idea (for reviewers)
+
+A windowed GRAM model: every draw sets CASET/RASET (the address window) then streams pixels with
+RAMWR; MADCTL (0x36) selects rotation/flips/BGR, and the driver's logical WIDTH/HEIGHT swap with the
+rotation enum (compile-time macros always describe the landscape frame). Pixel packing is per
+controller (RGB565 2 B/px; ILI9488 RGB666 3 B/px expanded in the driver). SPI writes are blocking byte
+streams through the FSP master (now with a DTC TX instance wired, §9) with CS guaranteed deselected
+on error; an async variant exists but stays off. Above the driver, `R_DISPLAY_SVC` owns rotation
+defaults, RGB565 blitting (with the big-endian wire-order trick for `LV_COLOR_16_SWAP=1`) and touch
+debounce/calibration application, so LVGL never knows which controller is fitted.

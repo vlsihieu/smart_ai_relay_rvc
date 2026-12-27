@@ -40,9 +40,14 @@ extern "C" {
  * Configuration Macro definitions (Smart Relay v2 Dual Native USB PCDC)
  **********************************************************************************************************************/
 
-/** [RUSB-CR-002] Compile-time port enables (override via compiler -D flags). */
+/** [RUSB-CR-002] Compile-time port enables (override via compiler -D flags).
+ *
+ * Only ONE PCDC port may be open at a time on this FSP version: r_usb_basic keeps a single global
+ * peripheral-driver/descriptor registration (g_usb_pstd_driver) and a single connected flag, so opening
+ * FS after HS (or vice versa) makes the last-opened port's descriptor be served on both connectors.
+ * Default therefore enables HS only; set FS=1/HS=0 via -D to use the USBFS connector instead. */
 #ifndef R_USB_PORT_FS_ENABLE
-#define R_USB_PORT_FS_ENABLE        (1U) /**< 1U: enable USBFS (g_basic0 / USB_IP0), 0U: compile out. */
+#define R_USB_PORT_FS_ENABLE        (0U) /**< 1U: enable USBFS (g_basic0 / USB_IP0), 0U: compile out. */
 #endif
 
 #ifndef R_USB_PORT_HS_ENABLE
@@ -51,6 +56,10 @@ extern "C" {
 
 #if ((0U == R_USB_PORT_FS_ENABLE) && (0U == R_USB_PORT_HS_ENABLE))
 #error "At least one USB CDC port (R_USB_PORT_FS_ENABLE or R_USB_PORT_HS_ENABLE) must be enabled."
+#endif
+
+#if ((1U == R_USB_PORT_FS_ENABLE) && (1U == R_USB_PORT_HS_ENABLE))
+#error "Only one USB CDC port may be enabled (FSP r_usb_basic supports a single global driver/descriptor registration)."
 #endif
 
 #if (1U == R_USB_PORT_FS_ENABLE)
@@ -129,6 +138,7 @@ typedef struct st_r_usb_cdc_stats
     uint32_t tx_bytes;              /**< Total Bulk IN bytes confirmed transmitted. */
     uint32_t rx_bytes;              /**< Total Bulk OUT bytes stored in RX ring. */
     uint32_t rx_overflow_count;     /**< RX bytes dropped due to full ring. */
+    uint32_t rx_error_count;        /**< Bulk OUT completions reported with a non-success status. */
     uint32_t rx_backpressure_count; /**< Times Bulk OUT re-arming was paused for flow control. */
     uint32_t tx_timeout_count;      /**< Bulk IN timeouts recovered via R_USB_Stop(). */
     uint32_t tx_error_count;        /**< R_USB_Write() invocation failures. */

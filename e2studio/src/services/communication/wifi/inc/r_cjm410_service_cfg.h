@@ -16,7 +16,14 @@
 extern "C" {
 #endif
 
-/** [RCJM410-CR-017] FSP SCI UART control block and config bound to CJM410 HSUART (JP6.4 RXD / JP6.6 TXD). */
+/**
+ * [RCJM410-CR-017] FSP SCI UART control block and config bound to CJM410 HSUART (JP6.4 RXD / JP6.6 TXD).
+ *
+ * Note: g_uart_cjm410_cfg_extend.flow_control is generated as SCI_UART_FLOW_CONTROL_RTS, but this board
+ * routes only RXD/TXD to the module (no RTS/CTS pins), so hardware flow control is not actually active and
+ * the module's RTS/CTS modem feature must stay disabled. Bursts larger than RX_RING_SIZE rely on the module
+ * pacing its output; keep CJM410 command/response traffic small or increase the ring if frames are dropped.
+ */
 #ifndef R_CJM410_SVC_UART_CTRL
 #define R_CJM410_SVC_UART_CTRL          g_uart_cjm410_ctrl
 #endif

@@ -97,7 +97,16 @@ Protocols: MQTT configure/publish/subscribe, HTTP client set, SNTP enable/zone/t
   with `UNSUPPORTED` instead of silently desynchronising the link (BUG-020).
 - `http_connect`: `request_timeout_ms + 1000` is overflow-validated (BUG-024).
 
-## 8. Known issues
+## 8. Design idea (for reviewers)
+
+AT-command state engine over UART: commands are issued as a scripted sequence (probe `AT`, set mode,
+join/start AP, open TCP server) with per-step token waits (`OK`/`ERROR`/connect markers) and bounded
+timeouts, so a dead module degrades to a fault state instead of hanging boot. After setup the module
+enters transparent data mode and the service forwards lines both ways. The application controller
+(`r_app_wifi`) mirrors the other transports (lifecycle + health state) but is **not yet polled by the
+runtime** — wiring it into the snapshot (wifi_state/IP/RSSI) is Batch 3 (D3-WIFI-001).
+
+## 9. Known issues
 
 - **OPEN-014:** HW-reset path cannot compile today (`WIFI_RESET_Pin` undefined); boot-wait (BUG-017) is the mitigation.
 - Flow-control `RTS` is configured with no pin — harmless (CTSE=0) for the expected 2-wire JP6 hookup (CFG-007 note).

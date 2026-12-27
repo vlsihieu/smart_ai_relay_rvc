@@ -122,17 +122,36 @@ fsp_err_t R_RELAY_Close(void)
         safe_on = (0U != (gp_r_relay_cfg->safe_state_mask & R_RELAY_CH_MASK(index)));
         err     = r_relay_hw_write((r_relay_id_t) index, safe_on);
 
-        if ((FSP_SUCCESS == first_err) && (FSP_SUCCESS != err))
+        if (FSP_SUCCESS == err)
+        {
+            /* Keep the logical state consistent with the pins that were actually driven. */
+            if (g_r_relay_runtime[index].energized != safe_on)
+            {
+                g_r_relay_runtime[index].energized        = safe_on;
+                g_r_relay_runtime[index].dwell_elapsed_ms = 0U;
+            }
+        }
+        else if (FSP_SUCCESS == first_err)
         {
             first_err = err;
         }
+        else
+        {
+            /* Continue putting remaining channels into their safe state. */
+        }
+    }
+
+    /* If any safe-state write failed, stay open so the caller can retry R_RELAY_Close(). */
+    if (FSP_SUCCESS != first_err)
+    {
+        return first_err;
     }
 
     r_relay_runtime_reset_all();
     gp_r_relay_cfg   = NULL;
     g_r_relay_opened = false;
 
-    return first_err;
+    return FSP_SUCCESS;
 }
 
 fsp_err_t R_RELAY_Process(uint32_t elapsed_ms)
@@ -222,8 +241,12 @@ fsp_err_t R_RELAY_WriteMask(uint32_t state_mask, uint32_t update_mask)
 {
     fsp_err_t           err;
     uint32_t            index;
+    uint32_t            rollback;
     uint32_t            ch_mask;
+    uint32_t            written_mask = 0U;
+    uint32_t            prev_dwell[R_RELAY_CH_MAX];
     bool                target_on;
+    bool                prev_on[R_RELAY_CH_MAX];
     r_relay_runtime_t * p_runtime;
 
     if (!g_r_relay_opened)
@@ -271,14 +294,29 @@ fsp_err_t R_RELAY_WriteMask(uint32_t state_mask, uint32_t update_mask)
 
             if (p_runtime->energized != target_on)
             {
+                prev_on[index]    = p_runtime->energized;
+                prev_dwell[index] = p_runtime->dwell_elapsed_ms;
+
                 err = r_relay_hw_write((r_relay_id_t) index, target_on);
                 if (FSP_SUCCESS != err)
                 {
+                    /* Roll back channels already switched by this call so the mask update stays atomic. */
+                    for (rollback = 0U; rollback < (uint32_t) R_RELAY_CH_MAX; rollback++)
+                    {
+                        if (0U != (written_mask & R_RELAY_CH_MASK(rollback)))
+                        {
+                            (void) r_relay_hw_write((r_relay_id_t) rollback, prev_on[rollback]);
+                            g_r_relay_runtime[rollback].energized        = prev_on[rollback];
+                            g_r_relay_runtime[rollback].dwell_elapsed_ms = prev_dwell[rollback];
+                        }
+                    }
+
                     return err;
                 }
 
-                p_runtime->energized        = target_on;
-                p_runtime->dwell_elapsed_ms = 0U;
+                written_mask                |= ch_mask;
+                p_runtime->energized         = target_on;
+                p_runtime->dwell_elapsed_ms  = 0U;
             }
         }
     }
@@ -426,11 +464,21 @@ static bool r_relay_pin_cfg_is_valid(r_relay_pin_cfg_t const * const p_relay_pin
 
     for (index = 0U; index < relay_count; index++)
     {
+        uint32_t inner;
+
         level = p_relay_pins[index].active_level;
 
         if ((BSP_IO_LEVEL_LOW != level) && (BSP_IO_LEVEL_HIGH != level))
         {
             return false;
+        }
+
+        for (inner = index + 1U; inner < relay_count; inner++)
+        {
+            if (p_relay_pins[index].pin == p_relay_pins[inner].pin)
+            {
+                return false;
+            }
         }
     }
 

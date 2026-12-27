@@ -574,8 +574,10 @@ static fsp_err_t R_USB_CDC_RegisterBreakCallback(r_usb_cdc_port_t port, r_bridge
     (void) port;
     (void) p_cb;
 
-    /* Return FSP_ERR_UNSUPPORTED to keep claim rollback consistent; change to FSP_SUCCESS to ignore break. */
-    return FSP_ERR_UNSUPPORTED;
+    /* OPEN-002 fix (2026-12-24): the RA6M5 USBFS/USBHS CDC driver has no break-condition source, so accept
+     * the registration and never fire it. Returning FSP_ERR_UNSUPPORTED here made every bridge port claim
+     * fail and roll back; RS485 break forwarding is silently absent instead (documented limitation). */
+    return FSP_SUCCESS;
 }
 
 static fsp_err_t r_bridge_svc_claim_port(r_usb_cdc_port_t port)

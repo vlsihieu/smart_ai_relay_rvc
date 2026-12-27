@@ -34,7 +34,7 @@ extern "C" {
  * Set to 1U when a g_wdt0 stack is configured in FSP Smart Configurator; 0U for safe no-op mode.
  */
 #ifndef R_SYS_SVC_ENABLE_WDT
-#define R_SYS_SVC_ENABLE_WDT            (0U)
+#define R_SYS_SVC_ENABLE_WDT            (1U)
 #endif
 
 /** [RSYS-CR-001] Minimum interval (ms) between consecutive WDT refreshes (0U disables window guard). */

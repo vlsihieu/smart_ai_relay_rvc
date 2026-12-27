@@ -40,7 +40,7 @@ extern "C" {
 #define R_HUSKY_PROTOCOL_ADDRESS              (0x11U)
 #define R_HUSKY_MAX_PAYLOAD_SIZE              (128U)
 #define R_HUSKY_MAX_RESULTS                   (32U)
-#define R_HUSKY_UART_RX_RING_SIZE             (256U)
+#define R_HUSKY_UART_RX_RING_SIZE             (512U) /**< Sized for back-to-back max-size frames (frame <= 136 B). */
 #define R_HUSKY_DEFAULT_TIMEOUT_MS            (1000U)
 #define R_HUSKY_KNOCK_RETRY_COUNT             (5U)
 #define R_HUSKY_CUSTOM_NAME_MAX_LENGTH        (20U)
@@ -66,11 +66,14 @@ extern "C" {
 #define R_HUSKY_CMD_REQUEST_LEARN             (0x36U)
 #define R_HUSKY_CMD_REQUEST_FORGET            (0x37U)
 #define R_HUSKY_CMD_REQUEST_SAVE_SCREENSHOT   (0x39U)
-#define R_HUSKY_CMD_REQUEST_SAVE_MODEL        (0x3AU)
-#define R_HUSKY_CMD_REQUEST_LOAD_MODEL        (0x3BU)
-#define R_HUSKY_CMD_RETURN_BUSY               (0x3CU)
-#define R_HUSKY_CMD_RETURN_NEED_PRO           (0x3DU)
-#define R_HUSKY_CMD_REQUEST_IS_PRO            (0x3EU)
+/* Command codes verified against the official SEN0305/HUSKYLENS protocol (v0.5.1): SEND_KNOWLEDGES=0x32
+ * (save model), RECEIVE_KNOWLEDGES=0x33 (load model), IS_PRO=0x3B (same code for request and return),
+ * RETURN_BUSY=0x3D, RETURN_NEED_PRO=0x3E. */
+#define R_HUSKY_CMD_REQUEST_SAVE_MODEL        (0x32U)
+#define R_HUSKY_CMD_REQUEST_LOAD_MODEL        (0x33U)
+#define R_HUSKY_CMD_REQUEST_IS_PRO            (0x3BU)
+#define R_HUSKY_CMD_RETURN_BUSY               (0x3DU)
+#define R_HUSKY_CMD_RETURN_NEED_PRO           (0x3EU)
 
 /** [RHUSKY-CR-002] Static zero-initializer for r_husky_t instances before first R_HUSKY_Init() call. */
 #define R_HUSKY_INSTANCE_INIT                 {0}
@@ -93,8 +96,8 @@ typedef enum e_r_husky_status
     R_HUSKY_STATUS_PROTOCOL_ERROR,  /**< Malformed address, unexpected command, or invalid payload size. */
     R_HUSKY_STATUS_CHECKSUM_ERROR,  /**< Received frame checksum did not match computed checksum. */
     R_HUSKY_STATUS_OVERFLOW,        /**< RX ring overflow, payload > 128B, or results > R_HUSKY_MAX_RESULTS. */
-    R_HUSKY_STATUS_BUSY,            /**< HuskyLens returned COMMAND_RETURN_BUSY (0x3C). */
-    R_HUSKY_STATUS_NEED_PRO         /**< HuskyLens returned COMMAND_RETURN_NEED_PRO (0x3D). */
+    R_HUSKY_STATUS_BUSY,            /**< HuskyLens returned COMMAND_RETURN_BUSY (0x3D). */
+    R_HUSKY_STATUS_NEED_PRO         /**< HuskyLens returned COMMAND_RETURN_NEED_PRO (0x3E). */
 } r_husky_status_t;
 
 /**

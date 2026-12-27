@@ -119,11 +119,12 @@ static uint8_t g_r_usb_fs_config_desc[R_USB_CDC_CFG_TOTAL_LEN] =
     /* Interface 0: CDC Communication Class (9 B). */
     9U, R_USB_DESC_TYPE_INTERFACE, 0U, 0U, 1U, 0x02U, 0x02U, 0x01U, 5U,
 
-    /* CDC Functional Descriptors (5 + 5 + 4 + 5 = 19 B). */
+    /* CDC Functional Descriptors (5 + 4 + 5 + 5 = 19 B), in FSP template order:
+     * Header -> ACM -> Union -> Call Management (bmCapabilities 0x03 = handles its own call management). */
     5U, R_USB_DESC_TYPE_CS_INTERFACE, 0x00U, 0x10U, 0x01U, /* Header (CDC 1.10) */
-    5U, R_USB_DESC_TYPE_CS_INTERFACE, 0x01U, 0x00U, 1U,    /* Call Management */
     4U, R_USB_DESC_TYPE_CS_INTERFACE, 0x02U, 0x02U,        /* ACM: Line Coding + Control Line State */
     5U, R_USB_DESC_TYPE_CS_INTERFACE, 0x06U, 0U, 1U,       /* Union: Ctrl=0, Data=1 */
+    5U, R_USB_DESC_TYPE_CS_INTERFACE, 0x01U, 0x03U, 1U,    /* Call Management */
 
     /* Endpoint 3 IN: Interrupt 16 B, 16 ms (7 B). */
     7U, R_USB_DESC_TYPE_ENDPOINT, R_USB_CDC_EP_INT_IN, 0x03U, 16U, 0U, 16U,

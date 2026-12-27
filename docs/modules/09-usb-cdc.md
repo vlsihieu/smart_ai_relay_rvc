@@ -104,8 +104,31 @@ Statistics (`r_usb_cdc_stats_t`): `tx_bytes`, `rx_bytes`, `rx_overflow_count`, `
 
 ## 9. Known issues
 
-- **OPEN-002/003/004 (service layer):** the bridge service cannot initialise yet (undefined `SetPortMode`,
-  break-callback stub, duplicate `r_usb_service.h`). The integrator therefore drives USB through this driver directly.
+- **OPEN-002 FIXED (2026-12-24):** `R_USB_SVC_SetPortMode/GetPortMode` are now implemented in
+  `r_usb_service.c` (per-port mode in the runtime state; `EXTERNAL_RAW` makes `R_USB_SVC_Process` leave the
+  port RX ring untouched for the bridge, mode switches drop partial line/tap state, mode survives
+  disconnect), the enum/declarations are mirrored in both `r_usb_service.h` copies (bridge/inc wins include
+  order), and the bridge break-callback stub now returns `FSP_SUCCESS` (no HW break source; RS485 break
+  forwarding silently absent). The bridge service links and can initialise; the product APP still drives USB
+  via the GENIE path and does not call the bridge yet. Remaining debt: the two `r_usb_service.h` copies are
+  still duplicates (mode API is now identical in both; port-event struct differs only in the line array type).
 - **OPEN-012:** FSP event queue depth is 10 — if the main loop is blocked long (e.g. a Husky query timeout),
   events can be overwritten. Keep Poll cadence ≤5 ms as the integrator does.
 - Bench check: **TEST-HW-008** (enumerate as PID 0x5311, open COM, change baud from the host terminal).
+
+## 10. GENIE raw tap (2026-12-24, D1-PROTO-004)
+
+`R_USB_SVC` now taps every RX byte into a per-port 256-byte raw ring inside `r_usb_svc_poll_line()` (before
+CR/LF filtering, oldest-byte overwrite when full); `R_USB_SVC_ReadRaw()` drains that ring instead of the CDC
+driver ring, so callers must run `R_USB_SVC_Process()` first. The GENIE dispatcher uses this via
+`R_APP_Usb_ReadRaw()` to receive binary STX/ETX frames that line assembly would otherwise swallow. The tap
+is cleared on disconnect and on `R_USB_SVC_Flush()`.
+
+## 11. Design idea (for reviewers)
+
+One service, two personalities per port, selected by `R_USB_SVC_SetPortMode()`: in
+`CLI_LINE` mode the service owns the RX ring (CR/LF assembly + the GENIE raw tap fed from the same
+drain loop); in `EXTERNAL_RAW` mode it leaves the ring completely untouched for the bridge service.
+Keeping both behind one `Process()` with a monotonic software clock (pumped into the CDC driver)
+guarantees the USB stack is serviced exactly once per loop iteration regardless of which personality
+owns a port — the same "sole poller" rule the GENIE module follows for RS485.

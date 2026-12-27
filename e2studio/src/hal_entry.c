@@ -1,6 +1,13 @@
 /*******************************************************************************************************************//**
  * @file hal_entry.c
- * @brief Tests the basic drawing APIs provided by the ILI9341 LCD driver.
+ * @brief Entry point of the RA6M5 per-driver demo firmware.
+ *
+ * @details
+ * The old "all drivers bring-up" integration is preserved in
+ * D:\workspace\spi_ek_ra6m5\backup\hal_entry_bringup_all.c.bak.
+ *
+ * This file only prepares the C runtime/BSP and calls R_APP_Main(), which runs the single driver demo
+ * selected by APP_DEMO_SELECT in src/applications/inc/r_app_config.h.
  **********************************************************************************************************************/
 /***********************************************************************************************************************
  * Copyright (c) 2020 - 2024 Renesas Electronics Corporation and/or its affiliates
@@ -11,19 +18,8 @@
 /***********************************************************************************************************************
  * Includes
  **********************************************************************************************************************/
-
-#include <drivers/camera/r_husky.h>
 #include "hal_data.h"
-//#include "ILI9341_Driver.h"
-//#include "Ui_Home_ep.h"
-//#include "BTN_ep.h"
-//#include "App.h"
-//#include "App1.h"
-//#include "Ui_Relay_ep.h"
-//#include "Ui_QR_ep.h"
-//#include "wifi.h"
-//#include "cjm410.h"
-//#include "cjm410_ra6m5_port.h"
+#include "r_app_main.h"
 
 /***********************************************************************************************************************
  * Public function declarations
@@ -31,23 +27,14 @@
 void R_BSP_WarmStart(bsp_warm_start_event_t event);
 
 /*******************************************************************************************************************//**
- * @brief Initializes the ILI9341 LCD and tests the basic driver functions.
+ * @brief Runs the driver demo selected by APP_DEMO_SELECT (one driver per build).
  *
  * @retval None
  **********************************************************************************************************************/
 void hal_entry(void)
 {
-    // app_main_wifi();
-    // app_main_relay();
-    // app_main_qr();
-    // Smart_Relay_App_Run();
-//    Smart_Relay_App1_Run();
-    while(1)
-    {
-
-    }
+    R_APP_Main();
 }
-
 
 /*******************************************************************************************************************//**
  * @brief Configures the MCU pins after the C runtime and system clocks are initialized.

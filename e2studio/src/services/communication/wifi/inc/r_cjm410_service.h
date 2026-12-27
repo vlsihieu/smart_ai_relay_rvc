@@ -4,9 +4,9 @@
  *
  * @details
  * Bridges the portable CJM410 AT v2.6 driver onto Renesas RA6M5 FSP r_sci_uart (and optional r_ioport reset)
- * with an interrupt-safe 1 KB RX ring, automatic RX re-arming after UART errors, cooperative idle hook support
- * (keeping USB CDC & RS485 responsive during AT/boot waits), SoftAP/Station provisioning helpers, and
- * non-blocking transparent CR/LF line & raw binary I/O.
+ * with an interrupt-safe 1 KB RX ring, automatic RX re-arming on RX completion, cooperative idle hook support
+ * (keeping USB CDC & RS485 responsive during AT/boot waits, but suppressed while Init is still running),
+ * SoftAP/Station provisioning helpers, and non-blocking transparent CR/LF line & raw binary I/O.
  *
  * @req RCJM410-CR-017, RCJM410-CR-018, RCJM410-CR-019, RCJM410-CR-020, RCJM410-CR-021, RCJM410-CR-022,
  *      RCJM410-CR-023, RCJM410-CR-024

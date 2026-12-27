@@ -75,7 +75,15 @@ fsp_err_t R_IOPIN_SVC_Close(void);
    for the application to consume, and increments pulse counters.
 3. The PLC engine `[Phase 4]` reads the debounced input mask each scan cycle.
 
-## 7. Traceability
+## 7. Design idea (for reviewers)
+
+The service turns raw GPIO levels into three masks per cycle — `active` (debounced level),
+`rising`, `falling` (edges latched since the previous cycle). Edge latching in the service is the
+key idea: the PLC rule engine (module 11) runs once per loop and would otherwise miss sub-cycle
+edges. Consumers read the snapshot masks (`input_mask/input_rising/input_falling`); rules for
+counters/edges key off the latched masks, level rules off `active`.
+
+## 8. Traceability
 
 - OPEN-001 — pin configuration blocked on schematic (this module's only blocker).
 - TASK-P4-002 — PLC `COND_INPUT` steps depend on this module being commissioned.

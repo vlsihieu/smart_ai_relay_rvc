@@ -68,6 +68,16 @@ Driver layer (`R_BTN_Open/Close/Process`) is called only by the service. `Open` 
   in `configuration.xml` + `pin_data.c`. If the board already has external pull-ups the internal ones are harmless.
 - Field check pending: **TEST-HW-005** (each button, incl. long-press, on real hardware).
 
-## 7. Build integration
+## 7. Design idea (for reviewers)
+
+Polling + per-key debounce state machines, no interrupts: each key tracks a stable level and
+saturating timers (debounce 20 ms, long-press 1 s, repeat after 200 ms every 70 ms). Edges latch
+into a bitmask (`pressed/released/clicked/long_pressed/repeated`) that the service maps to semantic
+UI actions (UP/DOWN/LEFT/RIGHT/SELECT/BACK/FRONT) — held arrows auto-repeat so the LVGL cursor
+scrolls without extra code. Polling fits the deterministic 5 ms loop: no IRQ storms to arbitrate,
+and a missed edge is impossible because levels are sampled every cycle. Flow:
+pins → driver sample/debounce → service action mask → runtime `btn_pending` → adapter `ProcessInput()`.
+
+## 8. Build integration
 
 Compiled by the standard e² studio makefile (`Debug/src/drivers/button/subdir.mk`); no special fragment needed.
