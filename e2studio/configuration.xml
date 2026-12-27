@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- WARNING: the FSP Configurator pin tab in this file is still the legacy RA6M5 EK definition. The
+     generated ra_gen/pin_data.c (custom Smart Relay v2 board) is authoritative for current builds.
+     Sync the pin tab to the board schematic BEFORE regenerating, or the generated pin config will
+     regress (board pins X1-X12/Y1-Y8, WDT P205/P206, RTC IIC0 P400/P401, HuskyLens SCI7 P613/P614).
+     See docs/hardware/HARDWARE_SCHEMATIC_REVIEW.md (HW-REV-001) and HARDWARE_BRINGUP_TEST_PLAN.md. -->
 <raConfiguration version="12">
   <generalSettings>
     <option key="#Board#" value="board.custom"/>

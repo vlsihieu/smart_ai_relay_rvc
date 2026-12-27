@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_iopin.c
  * @brief Implementation of the R_APP_IOPIN 12-channel digital input application controller.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use R_IOPIN_SVC directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @req RIOPIN-CR-026, RIOPIN-CR-027, RIOPIN-CR-028, RIOPIN-CR-029, RIOPIN-CR-030, RIOPIN-CR-031
  **********************************************************************************************************************/

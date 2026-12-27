@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_wifi.c
  * @brief Implementation of the R_APP_WIFI Smart Relay Wi-Fi TCP & Transparent application controller.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use R_CJM410_SVC directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @req RCJM410-CR-025, RCJM410-CR-026, RCJM410-CR-027, RCJM410-CR-028, RCJM410-CR-029, RCJM410-CR-030
  **********************************************************************************************************************/

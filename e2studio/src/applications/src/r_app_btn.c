@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_btn.c
  * @brief Standalone diagnostic test runner for the Smart Relay seven-button R_BTN_SVC service.
+ * NOTE: demo-only diagnostic entry point (R_BTN_Test_Run); the APP runtime uses R_BTN_SVC directly.
  *
  * @details
  * Initializes R_BTN_SVC, polls every R_BTN_SVC_PROCESS_PERIOD_MS (10 ms), logs all detected button events

@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_bridge.c
  * @brief Implementation of the R_APP_BRIDGE USB-to-RS485 converter application controller.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use the *_SVC/driver layers directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @req RBRIDGE-CR-020, RBRIDGE-CR-021, RBRIDGE-CR-022, RBRIDGE-CR-023, RBRIDGE-CR-024, RBRIDGE-CR-025
  **********************************************************************************************************************/

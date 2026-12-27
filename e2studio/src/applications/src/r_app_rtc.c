@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_rtc.c
  * @brief Implementation of the R_APP_RTC Smart Relay real-time clock and schedule controller.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use R_RTC_SVC directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @req RRTC-CR-026, RRTC-CR-027, RRTC-CR-028, RRTC-CR-029, RRTC-CR-030, RRTC-CR-031
  **********************************************************************************************************************/

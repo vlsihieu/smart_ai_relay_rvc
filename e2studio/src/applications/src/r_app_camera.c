@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_camera.c
  * @brief Implementation of the R_APP_CAMERA HuskyLens application controller for the Smart Relay platform.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use R_HUSKY_SVC directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @details
  * Drives R_HUSKY_SVC on a decimated periodic cadence, tracks target presence and detected/lost edges, maintains

@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_relay.c
  * @brief Implementation of the R_APP_RELAY Relay application controller.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use R_RELAY_SVC directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @req RRELAY-CR-030, RRELAY-CR-031, RRELAY-CR-032, RRELAY-CR-033, RRELAY-CR-034
  **********************************************************************************************************************/

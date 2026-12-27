@@ -1,6 +1,7 @@
 /*******************************************************************************************************************//**
  * @file r_app_display.c
  * @brief Implementation of the R_APP_DISPLAY Display & Touch application controller.
+ * NOTE: standalone app-layer wrapper - not called by the APP runtime or demos in this tree (they use R_DISPLAY_SVC/LVGL directly); linker GC'd in APP builds. Kept for bring-up/unit reuse.
  *
  * @req RDISP-CR-030, RDISP-CR-031, RDISP-CR-032, RDISP-CR-033, RDISP-CR-034
  **********************************************************************************************************************/
