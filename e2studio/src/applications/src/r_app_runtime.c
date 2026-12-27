@@ -11,6 +11,7 @@
  **********************************************************************************************************************/
 
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1001,6 +1002,203 @@ static void runtime_wifi_disconnect(void)
     runtime_set_toast("Wi-Fi disconnected");
 }
 
+/* Minimal HTTP serving over the CJM410 transparent TCP channel: a browser GET is answered with a small
+ * self-contained status/control page built from the snapshot. Relay toggles are plain links whose
+ * query is turned into a normal runtime command (applied on the next loop iteration). */
+static bool s_http_in_request;
+static char s_http_path[48];
+
+static uint32_t runtime_wifi_http_append(char * const buf, size_t const cap, uint32_t const len,
+                                         char const * const fmt, ...)
+{
+    va_list ap;
+    int     n;
+
+    if (len >= cap)
+    {
+        return len;
+    }
+    va_start(ap, fmt);
+    n = vsnprintf(&buf[len], cap - len, fmt, ap);
+    va_end(ap);
+    if (n < 0)
+    {
+        return len;
+    }
+    if ((size_t) n >= (cap - len))
+    {
+        return (uint32_t) (cap - 1U);
+    }
+
+    return len + (uint32_t) n;
+}
+
+static void runtime_wifi_http_escape(char * const dst, size_t const cap, char const * const src)
+{
+    size_t o = 0U;
+    size_t i;
+
+    if ((NULL == dst) || (0U == cap))
+    {
+        return;
+    }
+    dst[0] = '\0';
+    if (NULL == src)
+    {
+        return;
+    }
+
+    for (i = 0U; ('\0' != src[i]) && ((o + 6U) < cap); i++)
+    {
+        char const * rep  = NULL;
+        char const   c    = src[i];
+        size_t       rlen = 1U;
+
+        if ('&' == c)
+        {
+            rep = "&amp;";
+        }
+        else if ('<' == c)
+        {
+            rep = "&lt;";
+        }
+        else if ('>' == c)
+        {
+            rep = "&gt;";
+        }
+        else if ('"' == c)
+        {
+            rep = "&quot;";
+        }
+
+        if (NULL != rep)
+        {
+            rlen = strlen(rep);
+            (void) memcpy(&dst[o], rep, rlen);
+        }
+        else
+        {
+            dst[o] = c;
+        }
+        o += rlen;
+    }
+    dst[o] = '\0';
+}
+
+/* Turns /relay?ch=N&on=M into a normal relay manual command (executed on the next loop iteration). */
+static void runtime_wifi_http_apply_action(void)
+{
+    char const * p;
+    uint32_t     ch      = 0U;
+    uint32_t     on      = 0U;
+    bool         have_ch = false;
+    bool         have_on = false;
+
+    if (0 != strncmp(s_http_path, "/relay?", 8U))
+    {
+        return;
+    }
+    p = strstr(s_http_path, "ch=");
+    if ((NULL != p) && (p[3] >= '0') && (p[3] <= '9'))
+    {
+        ch      = (uint32_t) (p[3] - '0');
+        have_ch = true;
+    }
+    p = strstr(s_http_path, "on=");
+    if ((NULL != p) && (p[3] >= '0') && (p[3] <= '9'))
+    {
+        on      = (uint32_t) (p[3] - '0');
+        have_on = true;
+    }
+    if (have_ch && have_on && (ch < R_APP_RELAY_COUNT))
+    {
+        (void) R_APP_Runtime_PostCommand(R_APP_CMD_RELAY_MANUAL, R_APP_CMD_ARG_RELAY(ch, on != 0U));
+    }
+}
+
+static uint32_t runtime_wifi_http_build_page(char * const buf, size_t const cap)
+{
+    uint32_t    len   = 0U;
+    char        esc[128];
+    char const *state = "NOT CONFIGURED";
+    uint32_t    ch;
+
+    switch (s_snap.wifi_state)
+    {
+        case NET_CONNECTED: state = "CONNECTED"; break;
+        case NET_CONNECTING: state = "CONNECTING"; break;
+        case NET_DISCONNECTED: state = "DISCONNECTED"; break;
+        default: state = "NOT CONFIGURED"; break;
+    }
+
+    len = runtime_wifi_http_append(buf,
+                                   cap,
+                                   len,
+                                   "HTTP/1.1 200 OK\r\n"
+                                   "Content-Type: text/html; charset=utf-8\r\n"
+                                   "Connection: close\r\n\r\n");
+
+    runtime_wifi_http_escape(esc, sizeof(esc), s_snap.device_name);
+    len = runtime_wifi_http_append(buf,
+                                   cap,
+                                   len,
+                                   "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+                                   "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                                   "<title>%s</title></head><body><h2>%s</h2>",
+                                   esc,
+                                   esc);
+    len = runtime_wifi_http_append(buf,
+                                   cap,
+                                   len,
+                                   "<p>Uptime: %lus<br>Wi-Fi: %s (%s)</p>",
+                                   (unsigned long) s_snap.uptime_s,
+                                   state,
+                                   ('\0' != s_snap.ip[0]) ? s_snap.ip : "-");
+
+    for (ch = 0U; ch < R_APP_RELAY_COUNT; ch++)
+    {
+        bool const on = (0U != (s_snap.relay_mask & (uint8_t) (1U << ch)));
+
+        runtime_wifi_http_escape(esc, sizeof(esc), s_snap.relay_name[ch]);
+        len = runtime_wifi_http_append(buf,
+                                       cap,
+                                       len,
+                                       "<p>%s: <b>%s</b> <a href=\"/relay?ch=%u&on=%u\">%s</a></p>",
+                                       esc,
+                                       on ? "ON" : "OFF",
+                                       (unsigned int) ch,
+                                       on ? 0U : 1U,
+                                       on ? "Turn OFF" : "Turn ON");
+    }
+
+    len = runtime_wifi_http_append(buf, cap, len, "</body></html>");
+
+    return len;
+}
+
+static void runtime_wifi_http_respond(void)
+{
+    static char      page[2048];
+    uint32_t         len;
+    uint32_t         off = 0U;
+
+    runtime_wifi_http_apply_action();
+    len = runtime_wifi_http_build_page(page, sizeof(page));
+
+    while (off < len)
+    {
+        uint32_t const chunk = ((len - off) > 256U) ? 256U : (len - off);
+
+        if (CJM410_STATUS_OK != R_CJM410_SVC_SendTransparent((uint8_t const *) &page[off], chunk, 2000U))
+        {
+            break;
+        }
+        off += chunk;
+    }
+
+    APP_PRINT("[APP] Wi-Fi HTTP response sent (%u bytes)\r\n", (unsigned int) len);
+}
+
 /* Executes a pending bring-up action, otherwise polls transparent RX (bounded) and feeds usb_connected. */
 static void runtime_wifi_process(void)
 {
@@ -1050,7 +1248,32 @@ static void runtime_wifi_process(void)
             }
 
             APP_PRINT("[APP] Wi-Fi RX: %s\r\n", line.text);
-            if (0 == strcmp(line.text, "PING"))
+            if (0U == line.length)
+            {
+                if (s_http_in_request)
+                {
+                    s_http_in_request = false;
+                    runtime_wifi_http_respond();
+                }
+            }
+            else if (0 == strncmp(line.text, "GET ", 4U))
+            {
+                char const * p = line.text + 4;
+                size_t       n = 0U;
+
+                while (('\0' != p[n]) && (' ' != p[n]) && ((n + 1U) < sizeof(s_http_path)))
+                {
+                    s_http_path[n] = p[n];
+                    n++;
+                }
+                s_http_path[n]  = '\0';
+                s_http_in_request = true;
+            }
+            else if (s_http_in_request)
+            {
+                /* Header line of the request being answered: ignore until the blank line. */
+            }
+            else if (0 == strcmp(line.text, "PING"))
             {
                 (void) R_CJM410_SVC_SendTransparentLine("PONG", 500U);
             }
