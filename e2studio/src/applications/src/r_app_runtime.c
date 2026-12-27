@@ -1661,6 +1661,7 @@ static void runtime_drain_commands(void)
 
             case R_APP_CMD_SET_LANGUAGE:
             {
+                /* UI language switch from Settings; dirty flag makes Save Settings persist the choice. */
                 s_snap.language      = (0U != item.arg) ? R_APP_LANG_TW : R_APP_LANG_EN;
                 s_snap.dirty_settings = true;
                 break;

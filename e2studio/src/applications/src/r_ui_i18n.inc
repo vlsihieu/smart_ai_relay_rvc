@@ -1,5 +1,8 @@
 /* EN -> Traditional Chinese (Taiwan) UI strings. Exact-match lookup in ui_set_text();
- * keys are the final English strings shown on labels (including dynamic snapshot texts). */
+ * keys are the final English strings shown on labels (including dynamic snapshot texts).
+ * NOTE (not yet covered): strings composed with snprintf() around values (names, counts,
+ * "R1 ...: ON" toasts) do not match any key and stay English in TW mode; user-data names
+ * (relay/program/device) are intentionally never translated. See docs/ui/22-internationalization.md. */
 static const struct
 {
     char const * en;

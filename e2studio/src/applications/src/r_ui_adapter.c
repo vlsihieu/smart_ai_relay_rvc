@@ -279,6 +279,7 @@ static void ui_cal_timer_cb(lv_timer_t * timer);
 
 #include "r_ui_i18n.inc"
 
+/* Exact-match EN -> TW lookup (table above); returns txt unchanged in English mode or on a dictionary miss. */
 static char const * ui_translate_text(char const * txt)
 {
     unsigned i;
@@ -299,6 +300,7 @@ static char const * ui_translate_text(char const * txt)
     return txt;
 }
 
+/* True when the UTF-8 text contains a CJK ideograph (codepoint >= U+2E80). */
 static bool ui_text_has_cjk(char const * txt)
 {
     size_t const len = strlen(txt);
@@ -2554,6 +2556,7 @@ static void ui_refresh_settings_list(r_app_snapshot_t const * s, lv_obj_t * rows
     ui_set_text(la[0], "Scan QR Code");
     ui_set_text(lb[0], UI_GLYPH_RIGHT);
     ui_set_text(la[1], "Language");
+    /* Active-language name as the row value; ui_set_text() renders it in Chinese while TW mode is on. */
     ui_set_text(lb[1], (R_APP_LANG_TW == s_lang) ? "Traditional Chinese" : "English");
     ui_set_text(la[2], "Date & Time");
     if (s->rtc_valid)
@@ -4820,6 +4823,7 @@ static void ui_settings_activate(uint8_t idx)
 
         case 1U:
         {
+            /* Toggle EN <-> Traditional Chinese immediately; the posted command persists it with Settings. */
             uint8_t const new_lang = (uint8_t) ((R_APP_LANG_TW == s_lang) ? R_APP_LANG_EN : R_APP_LANG_TW);
 
             s_lang         = new_lang;
@@ -6984,6 +6988,7 @@ void R_UI_Adapter_Init(void)
     s_cal_sum_y     = 0U;
     s_lang_pending  = false;
 
+    /* Restore the persisted UI language (snapshot was already restored from Data Flash at boot). */
     {
         r_app_snapshot_t const * snap0 = R_APP_Runtime_GetSnapshot();
 
