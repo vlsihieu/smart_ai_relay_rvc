@@ -279,7 +279,96 @@ static void ui_cal_timer_cb(lv_timer_t * timer);
 
 #include "r_ui_i18n.inc"
 
-/* Exact-match EN -> TW lookup (table above); returns txt unchanged in English mode or on a dictionary miss. */
+/* Pattern rules for snprintf()-composed strings (values embedded between fixed English fragments).
+ * Applied after the exact-match dictionary, in table order; each rule fires at most once per call. */
+#define UI_TR_PREFIX   (0U)
+#define UI_TR_CONTAINS (1U)
+#define UI_TR_SUFFIX   (2U)
+#define UI_TR_BUF_SIZE (160U)
+
+static const struct
+{
+    uint8_t      kind;
+    char const * from;
+    char const * to;
+} s_ui_i18n_patterns[] =
+{
+    { UI_TR_PREFIX, "Program: ", "程式：" },
+    { UI_TR_PREFIX, "Started: ", "已啟動：" },
+    { UI_TR_PREFIX, "Stopped: ", "已停止：" },
+    { UI_TR_PREFIX, "Enabled: ", "已啟用：" },
+    { UI_TR_PREFIX, "Disabled: ", "已停用：" },
+    { UI_TR_PREFIX, "AI model: ", "AI 模型：" },
+    { UI_TR_PREFIX, "Model: ", "模型：" },
+    { UI_TR_PREFIX, "Test: ", "測試：" },
+    { UI_TR_PREFIX, "Schedule: ", "排程：" },
+    { UI_TR_PREFIX, "AI Rule: ", "AI 規則：" },
+    { UI_TR_PREFIX, "Rule ", "規則 " },
+    { UI_TR_PREFIX, "Input ", "輸入 " },
+    { UI_TR_PREFIX, "Counter ", "計數器 " },
+    { UI_TR_PREFIX, "Pulsing ", "脈衝中 " },
+    { UI_TR_PREFIX, "Pulse ", "脈衝 " },
+    { UI_TR_PREFIX, "Today ", "今日 " },
+    { UI_TR_PREFIX, "Live: ", "即時：" },
+    { UI_TR_PREFIX, "Page ", "頁 " },
+    { UI_TR_PREFIX, "CNT ", "計數 " },
+    { UI_TR_PREFIX, "TMR ", "定時 " },
+    { UI_TR_PREFIX, "Targets: ", "目標：" },
+    { UI_TR_PREFIX, "System check: ", "系統檢查：" },
+    { UI_TR_CONTAINS, " rules ", " 規則 " },
+    { UI_TR_CONTAINS, " Pulse ", " 脈衝 " },
+    { UI_TR_CONTAINS, " pulse ", " 脈衝 " },
+    { UI_TR_CONTAINS, " safe state: ", " 安全狀態：" },
+    { UI_TR_CONTAINS, ": pulse ", "：脈衝 " },
+    { UI_TR_CONTAINS, "  Unknown: ", "  未知：" },
+    { UI_TR_CONTAINS, " ON \xE2\x80\xA2 ", " 開啟 \xE2\x80\xA2 " },
+    { UI_TR_SUFFIX, " DISCONNECTED", " 未連線" },
+    { UI_TR_SUFFIX, " CONNECTED", " 已連線" },
+    { UI_TR_SUFFIX, " ENABLED", " 已啟用" },
+    { UI_TR_SUFFIX, " DISABLED", " 已停用" },
+    { UI_TR_SUFFIX, " RUNNING", " 執行中" },
+    { UI_TR_SUFFIX, " STOPPED", " 已停止" },
+    { UI_TR_SUFFIX, " READY", " 就緒" },
+    { UI_TR_SUFFIX, " OFFLINE", " 離線" },
+    { UI_TR_SUFFIX, " ONLINE", " 線上" },
+    { UI_TR_SUFFIX, " ON", " 開啟" },
+    { UI_TR_SUFFIX, " OFF", " 關閉" },
+    { UI_TR_SUFFIX, " rising", " 上升緣" },
+    { UI_TR_SUFFIX, " falling", " 下降緣" },
+    { UI_TR_SUFFIX, " edges", " 邊緣" },
+    { UI_TR_SUFFIX, " Follow", " 跟隨" },
+    { UI_TR_SUFFIX, " warn", " 警告" },
+    { UI_TR_SUFFIX, " issue(s)", " 個問題" },
+    { UI_TR_SUFFIX, " (on connect)", "（連線時套用）" },
+    { UI_TR_SUFFIX, "  ID map ready", "  ID 對應就緒" },
+    { UI_TR_SUFFIX, " acknowledged", " 已確認" },
+};
+
+static char s_ui_tr_buf[UI_TR_BUF_SIZE];
+
+static bool ui_tr_replace_at(char * buf, size_t ctl, size_t pos, size_t skip, char const * to, size_t * p_len)
+{
+    size_t const to_len = strlen(to);
+    size_t       new_len;
+
+    if ((pos + skip) > ctl)
+    {
+        return false;
+    }
+    new_len = (ctl - skip) + to_len;
+    if (new_len >= UI_TR_BUF_SIZE)
+    {
+        return false;
+    }
+    (void) memmove(&buf[pos + to_len], &buf[pos + skip], (ctl - (pos + skip)) + 1U);
+    (void) memcpy(&buf[pos], to, to_len);
+    *p_len = new_len;
+
+    return true;
+}
+
+/* Exact-match EN -> TW lookup (table above); on a miss, pattern rules translate the fixed fragments of
+ * snprintf()-composed strings into s_ui_tr_buf. Returns txt unchanged in English mode or when nothing matches. */
 static char const * ui_translate_text(char const * txt)
 {
     unsigned i;
@@ -294,6 +383,52 @@ static char const * ui_translate_text(char const * txt)
         if (0 == strcmp(txt, s_ui_i18n[i].en))
         {
             return s_ui_i18n[i].tw;
+        }
+    }
+
+    {
+        size_t len   = strlen(txt);
+        bool   fired = false;
+
+        if (len < UI_TR_BUF_SIZE)
+        {
+            unsigned const pat_count = (unsigned) (sizeof(s_ui_i18n_patterns) / sizeof(s_ui_i18n_patterns[0]));
+
+            (void) memcpy(s_ui_tr_buf, txt, len + 1U);
+            for (i = 0U; i < pat_count; i++)
+            {
+                size_t       from_len = strlen(s_ui_i18n_patterns[i].from);
+                char const * hit      = NULL;
+                size_t       pos      = 0U;
+                bool         matched  = false;
+
+                if (UI_TR_PREFIX == s_ui_i18n_patterns[i].kind)
+                {
+                    matched = (0 == strncmp(s_ui_tr_buf, s_ui_i18n_patterns[i].from, from_len));
+                }
+                else if (UI_TR_SUFFIX == s_ui_i18n_patterns[i].kind)
+                {
+                    matched = ((len >= from_len) &&
+                               (0 == strcmp(&s_ui_tr_buf[len - from_len], s_ui_i18n_patterns[i].from)));
+                    pos = (len >= from_len) ? (len - from_len) : 0U;
+                }
+                else
+                {
+                    hit     = strstr(s_ui_tr_buf, s_ui_i18n_patterns[i].from);
+                    matched = (NULL != hit);
+                    pos     = (NULL != hit) ? (size_t) (hit - s_ui_tr_buf) : 0U;
+                }
+
+                if (matched && ui_tr_replace_at(s_ui_tr_buf, len, pos, from_len, s_ui_i18n_patterns[i].to, &len))
+                {
+                    fired = true;
+                }
+            }
+
+            if (fired)
+            {
+                return s_ui_tr_buf;
+            }
         }
     }
 
@@ -4823,13 +4958,19 @@ static void ui_settings_activate(uint8_t idx)
 
         case 1U:
         {
-            /* Toggle EN <-> Traditional Chinese immediately; the posted command persists it with Settings. */
-            uint8_t const new_lang = (uint8_t) ((R_APP_LANG_TW == s_lang) ? R_APP_LANG_EN : R_APP_LANG_TW);
+            /* Toggle EN <-> Traditional Chinese immediately; the posted command persists it with Settings.
+             * Roll back when the command queue is full so s_lang_pending cannot stick and block later sync. */
+            uint8_t const prev_lang = s_lang;
+            uint8_t const new_lang  = (uint8_t) ((R_APP_LANG_TW == s_lang) ? R_APP_LANG_EN : R_APP_LANG_TW);
 
             s_lang         = new_lang;
             s_lang_pending = true;
-            (void) R_APP_Runtime_PostCommand(R_APP_CMD_SET_LANGUAGE, (uint32_t) new_lang);
-            R_APP_Runtime_ShowToast((R_APP_LANG_TW == new_lang) ? "Language: Traditional Chinese (Taiwan)" :
+            if (!R_APP_Runtime_PostCommand(R_APP_CMD_SET_LANGUAGE, (uint32_t) new_lang))
+            {
+                s_lang         = prev_lang;
+                s_lang_pending = false;
+            }
+            R_APP_Runtime_ShowToast((R_APP_LANG_TW == s_lang) ? "Language: Traditional Chinese (Taiwan)" :
                                                                  "Language: English");
             R_UI_Adapter_Refresh();
             break;
