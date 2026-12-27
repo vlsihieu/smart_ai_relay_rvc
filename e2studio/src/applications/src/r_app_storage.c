@@ -269,6 +269,7 @@ static void storage_settings_from_snapshot(r_app_snapshot_t const * snap, r_app_
     storage_copy_str(blob->device_name, sizeof(blob->device_name), snap->device_name);
     (void) memcpy(blob->relay_name, snap->relay_name, sizeof(blob->relay_name));
     blob->relay_safe_mask = snap->relay_safe_mask;
+    blob->language        = (R_APP_LANG_TW == snap->language) ? R_APP_LANG_TW : R_APP_LANG_EN;
     (void) memcpy(blob->relay_pulse_ms, snap->relay_pulse_ms, sizeof(blob->relay_pulse_ms));
 }
 
@@ -277,6 +278,7 @@ static void storage_settings_to_snapshot(r_app_storage_settings_blob_t const * b
     storage_copy_str(snap->device_name, sizeof(snap->device_name), blob->device_name);
     (void) memcpy(snap->relay_name, blob->relay_name, sizeof(snap->relay_name));
     snap->relay_safe_mask = blob->relay_safe_mask;
+    snap->language        = (R_APP_LANG_TW == blob->language) ? R_APP_LANG_TW : R_APP_LANG_EN;
     (void) memcpy(snap->relay_pulse_ms, blob->relay_pulse_ms, sizeof(snap->relay_pulse_ms));
 }
 

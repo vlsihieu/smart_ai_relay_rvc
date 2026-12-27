@@ -1659,6 +1659,13 @@ static void runtime_drain_commands(void)
                 break;
             }
 
+            case R_APP_CMD_SET_LANGUAGE:
+            {
+                s_snap.language      = (0U != item.arg) ? R_APP_LANG_TW : R_APP_LANG_EN;
+                s_snap.dirty_settings = true;
+                break;
+            }
+
             default:
             {
                 APP_PRINT("[APP] Unknown command %u\r\n", (unsigned int) item.cmd);

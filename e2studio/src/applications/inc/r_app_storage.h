@@ -54,6 +54,8 @@ typedef struct st_r_app_storage_settings_blob
     char     device_name[20];
     char     relay_name[R_APP_RELAY_COUNT][R_APP_NAME_LEN];
     uint8_t  relay_safe_mask;
+    uint8_t  language;            /**< UI language (R_APP_LANG_EN / R_APP_LANG_TW); stored in the former padding so the blob size is unchanged. */
+    uint8_t  reserved[2];
     uint32_t relay_pulse_ms[R_APP_RELAY_COUNT];
 } r_app_storage_settings_blob_t;
 

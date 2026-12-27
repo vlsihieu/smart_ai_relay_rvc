@@ -85,7 +85,8 @@ typedef enum e_r_app_cmd
     R_APP_CMD_CLEAR_HISTORY,         /**< arg = 0: remove acknowledged error entries. */
     R_APP_CMD_RTC_SET,               /**< arg = 0: write the date/time previously staged with StageDateTime(). */
     R_APP_CMD_SYSTEM_RESTART,        /**< arg = 0: relay safe state + MCU software reset. */
-    R_APP_CMD_FACTORY_RESET          /**< arg = 0: relay safe state + MCU software reset (RAM defaults restored at boot). */
+    R_APP_CMD_FACTORY_RESET,         /**< arg = 0: relay safe state + MCU software reset (RAM defaults restored at boot). */
+    R_APP_CMD_SET_LANGUAGE           /**< arg = R_APP_LANG_EN / R_APP_LANG_TW: switch UI language (persisted with Settings). */
 } r_app_cmd_t;
 
 /***********************************************************************************************************************

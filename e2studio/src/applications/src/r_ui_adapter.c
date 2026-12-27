@@ -39,6 +39,13 @@
 #include "ui.h"
 #pragma GCC diagnostic pop
 
+/* Traditional Chinese (Taiwan) subset fonts generated from Microsoft JhengHei with lv_font_conv
+ * (src/ui/core/src/lv_font_tc_{10,12,14}.c); selected per-label by ui_set_text() when the
+ * displayed text contains CJK characters. */
+LV_FONT_DECLARE(lv_font_tc_10);
+LV_FONT_DECLARE(lv_font_tc_12);
+LV_FONT_DECLARE(lv_font_tc_14);
+
 /***********************************************************************************************************************
  * Macro definitions
  **********************************************************************************************************************/
@@ -132,6 +139,8 @@ typedef enum e_ui_confirm
 
 static ui_statusbar_t    s_sb[UI_SCREEN_COUNT];
 static bool              s_initialized;
+static uint8_t           s_lang;       /**< Active UI language (R_APP_LANG_EN / R_APP_LANG_TW). */
+static bool              s_lang_pending; /**< Language toggle posted; snapshot sync waits until the runtime applies it. */
 static enum ScreensEnum  s_screen = SCREEN_ID_HOME;
 static bool              s_hw_focus;      /**< True after the last input was an arrow key (shows the focus cursor). */
 static uint8_t           s_sel;           /**< Generic cursor: programs, action lists, diagnostics, settings, date/time. */
@@ -268,21 +277,133 @@ static void ui_cal_timer_cb(lv_timer_t * timer);
  * Private functions: LVGL helpers
  **********************************************************************************************************************/
 
+#include "r_ui_i18n.inc"
+
+static char const * ui_translate_text(char const * txt)
+{
+    unsigned i;
+
+    if (R_APP_LANG_TW != s_lang)
+    {
+        return txt;
+    }
+
+    for (i = 0U; i < s_ui_i18n_count; i++)
+    {
+        if (0 == strcmp(txt, s_ui_i18n[i].en))
+        {
+            return s_ui_i18n[i].tw;
+        }
+    }
+
+    return txt;
+}
+
+static bool ui_text_has_cjk(char const * txt)
+{
+    size_t const len = strlen(txt);
+    size_t       i   = 0U;
+
+    while (i < len)
+    {
+        uint8_t const b   = (uint8_t) txt[i];
+        size_t        adv = 1U;
+
+        if ((0xE0U <= b) && (b <= 0xEFU))
+        {
+            adv = 3U;
+            if ((i + 2U) < len)
+            {
+                uint32_t const cp = (((uint32_t) (b & 0x0FU)) << 12) |
+                                    (((uint32_t) (((uint8_t) txt[i + 1U]) & 0x3FU)) << 6) |
+                                    ((uint32_t) (((uint8_t) txt[i + 2U]) & 0x3FU));
+                if (cp >= 0x2E80U)
+                {
+                    return true;
+                }
+            }
+        }
+        else if (b >= 0xF0U)
+        {
+            adv = 4U;
+        }
+        else if (b >= 0xC0U)
+        {
+            adv = 2U;
+        }
+
+        i += adv;
+    }
+
+    return false;
+}
+
+/* Montserrat has no CJK glyphs; labels showing Traditional Chinese text use the subset TC font of the same
+ * nominal size, and switch back to Montserrat for Latin-only text. Unmapped fonts (icons) are left alone. */
+static lv_font_t const * ui_font_for_text(lv_font_t const * cur, char const * txt)
+{
+    bool const want_tc = ui_text_has_cjk(txt);
+
+    if (cur == &lv_font_montserrat_10)
+    {
+        return want_tc ? &lv_font_tc_10 : cur;
+    }
+    if (cur == &lv_font_montserrat_12)
+    {
+        return want_tc ? &lv_font_tc_12 : cur;
+    }
+    if (cur == &lv_font_montserrat_14)
+    {
+        return want_tc ? &lv_font_tc_14 : cur;
+    }
+    if (cur == &lv_font_tc_10)
+    {
+        return want_tc ? cur : &lv_font_montserrat_10;
+    }
+    if (cur == &lv_font_tc_12)
+    {
+        return want_tc ? cur : &lv_font_montserrat_12;
+    }
+    if (cur == &lv_font_tc_14)
+    {
+        return want_tc ? cur : &lv_font_montserrat_14;
+    }
+
+    return cur;
+}
+
+/* lv_obj_get_style_text_font() returns an aggregate internally; the call site is ours, the warning is LVGL's. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Waggregate-return"
+
 static void ui_set_text(lv_obj_t * lbl, char const * txt)
 {
-    char const * current;
+    char const *        disp;
+    char const *        current;
+    lv_font_t const *   cur_font;
+    lv_font_t const *   want_font;
 
     if ((NULL == lbl) || (NULL == txt))
     {
         return;
     }
 
-    current = lv_label_get_text(lbl);
-    if ((NULL == current) || (0 != strcmp(current, txt)))
+    disp      = ui_translate_text(txt);
+    cur_font  = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
+    want_font = ui_font_for_text(cur_font, disp);
+    if (want_font != cur_font)
     {
-        lv_label_set_text(lbl, txt);
+        lv_obj_set_style_text_font(lbl, want_font, LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
+
+    current = lv_label_get_text(lbl);
+    if ((NULL == current) || (0 != strcmp(current, disp)))
+    {
+        lv_label_set_text(lbl, disp);
     }
 }
+
+#pragma GCC diagnostic pop
 
 /* lv_obj_get_style_*() / lv_color_hex() return lv_color_t by value; the aggregate-return warning is raised at our
  * call site even though the code belongs to LVGL. */
@@ -2433,7 +2554,7 @@ static void ui_refresh_settings_list(r_app_snapshot_t const * s, lv_obj_t * rows
     ui_set_text(la[0], "Scan QR Code");
     ui_set_text(lb[0], UI_GLYPH_RIGHT);
     ui_set_text(la[1], "Language");
-    ui_set_text(lb[1], "English");
+    ui_set_text(lb[1], (R_APP_LANG_TW == s_lang) ? "Traditional Chinese" : "English");
     ui_set_text(la[2], "Date & Time");
     if (s->rtc_valid)
     {
@@ -4699,7 +4820,13 @@ static void ui_settings_activate(uint8_t idx)
 
         case 1U:
         {
-            R_APP_Runtime_ShowToast("Language: English only");
+            uint8_t const new_lang = (uint8_t) ((R_APP_LANG_TW == s_lang) ? R_APP_LANG_EN : R_APP_LANG_TW);
+
+            s_lang         = new_lang;
+            s_lang_pending = true;
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_SET_LANGUAGE, (uint32_t) new_lang);
+            R_APP_Runtime_ShowToast((R_APP_LANG_TW == new_lang) ? "Language: Traditional Chinese (Taiwan)" :
+                                                                 "Language: English");
             R_UI_Adapter_Refresh();
             break;
         }
@@ -6855,6 +6982,13 @@ void R_UI_Adapter_Init(void)
     s_cal_sample_n  = 0U;
     s_cal_sum_x     = 0U;
     s_cal_sum_y     = 0U;
+    s_lang_pending  = false;
+
+    {
+        r_app_snapshot_t const * snap0 = R_APP_Runtime_GetSnapshot();
+
+        s_lang = ((NULL != snap0) && (R_APP_LANG_TW == snap0->language)) ? R_APP_LANG_TW : R_APP_LANG_EN;
+    }
 
     ui_rd_create();
     ui_ar_create();
@@ -6883,6 +7017,22 @@ void R_UI_Adapter_Refresh(void)
     {
         return;
     }
+
+    /* Adopt a language changed outside the adapter (e.g. Load Config), but not while a toggle command is
+     * still waiting for the runtime to apply it to the snapshot on the next loop iteration. */
+    {
+        uint8_t const snap_lang = (R_APP_LANG_TW == s->language) ? R_APP_LANG_TW : R_APP_LANG_EN;
+
+        if (snap_lang == s_lang)
+        {
+            s_lang_pending = false;
+        }
+        else if (!s_lang_pending)
+        {
+            s_lang = snap_lang;
+        }
+    }
+
     if (s_cal_active)
     {
         return;

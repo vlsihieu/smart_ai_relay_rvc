@@ -51,6 +51,10 @@ extern "C" {
 #define R_APP_TOAST_MS              (2000U)/**< Toast display duration in milliseconds. */
 #define R_APP_AI_NONE               (0xFFU) /**< r_ai_info_t.action_relay sentinel: no relay bound. */
 
+/* UI languages selectable in Settings > Language (persisted with the Settings record). */
+#define R_APP_LANG_EN               (0U)   /**< UI in English. */
+#define R_APP_LANG_TW               (1U)   /**< UI in Traditional Chinese (Taiwan). */
+
 /* Error codes shown as "E<code>" on the Diagnostics screen. */
 #define R_APP_ERR_CODE_RTC_NO_RESPONSE  (100U) /**< E100: DS1307 did not answer on IIC1. */
 #define R_APP_ERR_CODE_RTC_NOT_SET      (101U) /**< E101: DS1307 oscillator halted / time invalid. */
@@ -300,6 +304,7 @@ typedef struct st_r_app_snapshot
     char          last_event[R_APP_EVENT_LEN];
     char          last_event_time[8];
 
+    uint8_t        language;             /**< UI language (R_APP_LANG_EN / R_APP_LANG_TW); persisted with Settings. */
     bool           dirty_program;            /**< Program/rules/schedules edited since last save. */
     bool           dirty_settings;           /**< Settings/relay safe/pulse edited since last save. */
     bool           storage_ready;            /**< Storage service initialized. */
