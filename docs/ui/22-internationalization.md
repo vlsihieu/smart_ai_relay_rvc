@@ -38,7 +38,9 @@ Status: implemented and building clean (`APP_DEMO_APP` + `APP_DEMO_LCDTEST`, 0 w
    may overflow narrow columns (e.g. the 96 px Settings value column). Needs a visual pass on the
    real panel; shorten translations where clipped.
 3. **EEZ-generated static labels** in `screens.c` that the adapter never overwrites may remain
-   English. (Adapter-driven labels — the vast majority — are covered.)
+   English. (Adapter-driven labels — the vast majority — are covered.) — **Done:** `ui_apply_static_labels()`
+   now overwrites titles/row keys/soft labels/menu tiles once in Init; remaining English texts are
+   intentional (brand, "AI"/"OK", user-data default names).
 4. **Chevron glyphs dropped in TW mode** for footer/hint strings (e.g. `‹ Menu` → `功能表`):
    the FontAwesome chevrons (U+F053/F054) are not in the TC subset font.
 5. **User-data names are never translated** by design: relay names, program names and the device
