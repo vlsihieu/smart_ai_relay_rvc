@@ -27,6 +27,7 @@
 #include "r_ui_adapter.h"
 
 #include "r_display_service.h"
+#include "r_ili9341.h"
 #include "lvgl_port.h"
 #include "r_system_service.h"
 #include "r_relay_service.h"
@@ -133,6 +134,11 @@ void R_HUSKY_WaitHook(void)
 }
 
 void R_RTC_WaitHook(void)
+{
+    runtime_service_watchdogs_from_wait();
+}
+
+void R_ILI9341_WaitHook(void)
 {
     runtime_service_watchdogs_from_wait();
 }

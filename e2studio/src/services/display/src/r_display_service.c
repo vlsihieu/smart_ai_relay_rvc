@@ -37,6 +37,8 @@ static void     r_display_svc_reset_touch(void);
  **********************************************************************************************************************/
 static bool                     g_r_display_svc_opened = false;
 static r_display_svc_touch_rt_t g_r_display_svc_touch  = {0};
+static uint32_t                 s_disp_fail_blits;       /**< Consecutive failed blits since the last recovery attempt. */
+static uint32_t                 s_disp_recover_attempts; /**< Consecutive failed recovery attempts (drives backoff). */
 
 /*******************************************************************************************************************//**
  * @addtogroup R_DISPLAY_SVC
@@ -290,6 +292,40 @@ fsp_err_t R_DISPLAY_SVC_BlitRgb565(uint16_t x,
     if (FSP_SUCCESS == err)
     {
         err = R_ILI9341_WriteRawStream((uint8_t const *) p_pixels_be, byte_count);
+    }
+
+    if (FSP_SUCCESS == err)
+    {
+        s_disp_fail_blits       = 0U;
+        s_disp_recover_attempts = 0U;
+
+        return FSP_SUCCESS;
+    }
+
+    /* Recovery: a timed-out SPI transfer closes the transport in the driver, which would otherwise leave
+     * the panel black until reboot. After a backoff of failed blits (200 << attempts, capped at 3 shifts)
+     * rerun the driver init, restore the service rotation, and re-issue this block once. */
+    s_disp_fail_blits++;
+    {
+        uint32_t const shift = (s_disp_recover_attempts < 3U) ? s_disp_recover_attempts : 3U;
+
+        if (s_disp_fail_blits >= (200U << shift))
+        {
+            s_disp_fail_blits = 0U;
+            s_disp_recover_attempts++;
+
+            if (FSP_SUCCESS == R_ILI9341_Recover())
+            {
+                s_disp_recover_attempts = 0U;
+                (void) R_ILI9341_SetRotation(R_DISPLAY_SVC_DEFAULT_ROTATION);
+
+                err = R_ILI9341_SetAddressKeepCs(x, y, (uint16_t) (x + width - 1U), (uint16_t) (y + height - 1U));
+                if (FSP_SUCCESS == err)
+                {
+                    err = R_ILI9341_WriteRawStream((uint8_t const *) p_pixels_be, byte_count);
+                }
+            }
+        }
     }
 
     return err;

@@ -143,6 +143,7 @@ static void lvgl_port_flush(lv_disp_drv_t * p_drv, lv_area_t const * const p_are
     uint16_t const * src       = (uint16_t const *) p_color;
     uint32_t        dy;
     uint32_t        dx;
+    fsp_err_t       blit_err;
 
     /* Native 320x240 panel: stream LVGL's RGB565 buffer directly (no scaling copy, no per-pixel conversion). */
     if ((LVGL_PORT_PHYS_HOR_RES == LVGL_PORT_HOR_RES) && (LVGL_PORT_PHYS_VER_RES == LVGL_PORT_VER_RES))
@@ -167,11 +168,21 @@ static void lvgl_port_flush(lv_disp_drv_t * p_drv, lv_area_t const * const p_are
         g_lvgl_flush_busy = false;
         g_lvgl_flush_drv  = NULL;
 #endif
-        (void) R_DISPLAY_SVC_BlitRgb565((uint16_t) src_x1,
-                                        (uint16_t) src_y1,
-                                        (uint16_t) src_w,
-                                        (uint16_t) ((src_y2 - src_y1) + 1U),
-                                        src);
+        blit_err = R_DISPLAY_SVC_BlitRgb565((uint16_t) src_x1,
+                                            (uint16_t) src_y1,
+                                            (uint16_t) src_w,
+                                            (uint16_t) ((src_y2 - src_y1) + 1U),
+                                            src);
+        if (FSP_SUCCESS != blit_err)
+        {
+            /* Panel transport failed (service recovery may not have fired yet): redraw the whole screen
+             * next frame so GRAM garbage from a partial transfer does not stick. */
+            lv_obj_t * const act = lv_scr_act();
+            if (NULL != act)
+            {
+                lv_obj_invalidate(act);
+            }
+        }
         lv_disp_flush_ready(p_drv);
         return;
     }
@@ -212,11 +223,21 @@ static void lvgl_port_flush(lv_disp_drv_t * p_drv, lv_area_t const * const p_are
         }
     }
 
-    (void) R_DISPLAY_SVC_BlitRgb565((uint16_t) dst_x1,
-                                    (uint16_t) dst_y1,
-                                    (uint16_t) dst_w,
-                                    (uint16_t) dst_h,
-                                    g_lvgl_scaled_buf);
+    blit_err = R_DISPLAY_SVC_BlitRgb565((uint16_t) dst_x1,
+                                        (uint16_t) dst_y1,
+                                        (uint16_t) dst_w,
+                                        (uint16_t) dst_h,
+                                        g_lvgl_scaled_buf);
+
+    if (FSP_SUCCESS != blit_err)
+    {
+        /* See the native-panel path above: force a full redraw after a failed transfer. */
+        lv_obj_t * const act = lv_scr_act();
+        if (NULL != act)
+        {
+            lv_obj_invalidate(act);
+        }
+    }
 
     lv_disp_flush_ready(p_drv);
 }

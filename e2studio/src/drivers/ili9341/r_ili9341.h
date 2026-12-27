@@ -149,6 +149,23 @@ fsp_err_t R_ILI9341_ReadIdCmd(uint8_t cmd, uint8_t p_id[4]);
 uint8_t   R_ILI9341_GetController(void);
 fsp_err_t R_ILI9341_Init(void);
 fsp_err_t R_ILI9341_Close(void);
+
+/**
+ * @brief Recovers a closed/broken SPI transport by closing (if open) and rerunning the full init sequence.
+ *
+ * @details Used by the display service after fatal blit failures: a timed-out transfer closes the SPI
+ * transport in the driver, which would otherwise leave the panel black until reboot.
+ */
+fsp_err_t R_ILI9341_Recover(void);
+
+/**
+ * @brief Optional cooperative-service hook polled while the driver sleeps during reset/init delays.
+ *
+ * @details Weak no-op default; the application may override it (e.g. to service watchdogs during the
+ * long init delays) without changing the blocking API.
+ */
+void      R_ILI9341_WaitHook(void);
+
 fsp_err_t R_ILI9341_Reset(void);
 fsp_err_t R_ILI9341_Enable(void);
 fsp_err_t R_ILI9341_SetRotation(uint8_t rotation);

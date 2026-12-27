@@ -63,6 +63,35 @@ static void *               g_r_ili9341_async_ctx = NULL;
 static volatile bool        g_r_ili9341_async_busy = false;
 #endif
 
+/***********************************************************************************************************************
+ * Weak hook default
+ **********************************************************************************************************************/
+
+#if defined(__GNUC__)
+__attribute__((weak))
+#endif
+void R_ILI9341_WaitHook(void)
+{
+    /* Default no-op; the application may override this hook. */
+}
+
+/* Init/reset delays run up to 200 ms per step and ~2 s in total; slice them into 10 ms steps and service
+ * the cooperative hook between slices so a mid-runtime re-init (recovery) cannot trip the watchdogs.
+ * At boot the hook is a no-op (watchdogs not enabled/open yet), so timing is unchanged. */
+static void r_ili9341_delay_ms(uint32_t ms)
+{
+    while (ms > 0U)
+    {
+        uint32_t const step = (ms > 10U) ? 10U : ms;
+
+        R_ILI9341_WaitHook();
+        R_BSP_SoftwareDelay(step, BSP_DELAY_UNITS_MILLISECONDS);
+        ms -= step;
+    }
+
+    R_ILI9341_WaitHook();
+}
+
 /*******************************************************************************************************************//**
  * @addtogroup R_ILI9341
  * @{
@@ -219,6 +248,25 @@ fsp_err_t R_ILI9341_Close(void)
     }
 
     return err;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Recovers the SPI transport and panel state after a fatal transfer failure.
+ *
+ * @details A timed-out blocking transfer closes the SPI instance and drops the opened flag, so plain
+ * writes keep failing with FSP_ERR_NOT_OPEN until reboot. Close (if still flagged open), then rerun
+ * the full Init sequence (SPI open, hardware reset, controller probe, register/gamma setup, rotation).
+ * The caller reapplies its own rotation afterwards if needed. The init delays are watchdog-serviced
+ * through R_ILI9341_WaitHook(), so recovery is safe from the runtime loop.
+ **********************************************************************************************************************/
+fsp_err_t R_ILI9341_Recover(void)
+{
+    if (g_r_ili9341_spi_opened)
+    {
+        (void) R_ILI9341_Close();
+    }
+
+    return R_ILI9341_Init();
 }
 
 /*******************************************************************************************************************//**
@@ -473,7 +521,7 @@ fsp_err_t R_ILI9341_Reset(void)
         return err;
     }
 
-    R_BSP_SoftwareDelay(200U, BSP_DELAY_UNITS_MILLISECONDS);
+    r_ili9341_delay_ms(200U);
 
     err = R_IOPORT_PinWrite(&g_ioport_ctrl, R_ILI9341_RESET_PIN, BSP_IO_LEVEL_HIGH);
 
@@ -482,7 +530,7 @@ fsp_err_t R_ILI9341_Reset(void)
         return err;
     }
 
-    R_BSP_SoftwareDelay(200U, BSP_DELAY_UNITS_MILLISECONDS);
+    r_ili9341_delay_ms(200U);
 
     return FSP_SUCCESS;
 }
@@ -685,7 +733,7 @@ fsp_err_t R_ILI9341_Init(void)
     {
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(150U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE0U, ili9488_pgamma, (uint32_t) sizeof(ili9488_pgamma)))) { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE1U, ili9488_ngamma, (uint32_t) sizeof(ili9488_ngamma)))) { return err; }
@@ -703,11 +751,11 @@ fsp_err_t R_ILI9341_Init(void)
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(100U);
 
         return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
     }
@@ -716,11 +764,11 @@ fsp_err_t R_ILI9341_Init(void)
     {
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF0U, st7796_ext_i, 1U)))   { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF0U, st7796_ext_ii, 1U)))  { return err; }
@@ -732,19 +780,19 @@ fsp_err_t R_ILI9341_Init(void)
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC1U, st7796_pwr2, 1U)))    { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC2U, st7796_pwr3, 1U)))    { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xC5U, st7796_vcom, 1U)))    { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE0U, st7796_pgamma, (uint32_t) sizeof(st7796_pgamma)))) { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE1U, st7796_ngamma, (uint32_t) sizeof(st7796_ngamma)))) { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF0U, st7796_dis_i, 1U)))   { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xF0U, st7796_dis_ii, 1U)))  { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(100U);
 
         return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
     }
@@ -753,11 +801,11 @@ fsp_err_t R_ILI9341_Init(void)
     {
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(150U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_MADCTL, madctl_48, 1U))) { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(R_ILI9341_CMD_PIXFMT, st7796_pixfmt, 1U))) { return err; }
@@ -775,11 +823,11 @@ fsp_err_t R_ILI9341_Init(void)
 
         err = R_ILI9341_WriteCommand(0x13U); /* NORON: normal display mode. */
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(10U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(10U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(100U);
 
         return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
     }
@@ -789,7 +837,7 @@ fsp_err_t R_ILI9341_Init(void)
         /* ILI9488 command set with 16-bit RGB565 pixel format (COLMOD 0x55 instead of 0x66). */
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(150U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE0U, ili9488_pgamma, (uint32_t) sizeof(ili9488_pgamma)))) { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xE1U, ili9488_ngamma, (uint32_t) sizeof(ili9488_ngamma)))) { return err; }
@@ -806,11 +854,11 @@ fsp_err_t R_ILI9341_Init(void)
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(120U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(120U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(100U);
 
         return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
     }
@@ -819,7 +867,7 @@ fsp_err_t R_ILI9341_Init(void)
     {
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(150U);
 
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xB9U, hx8357_setosc, (uint32_t) sizeof(hx8357_setosc)))) { return err; }
         if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xCFU, pwr_b, (uint32_t) sizeof(pwr_b)))) { return err; }
@@ -843,11 +891,11 @@ fsp_err_t R_ILI9341_Init(void)
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(150U);
 
         err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
         if (FSP_SUCCESS != err) { return err; }
-        R_BSP_SoftwareDelay(100U, BSP_DELAY_UNITS_MILLISECONDS);
+        r_ili9341_delay_ms(100U);
 
         return R_ILI9341_SetRotation(R_ILI9341_ROT_VERTICAL_1);
     }
@@ -855,7 +903,7 @@ fsp_err_t R_ILI9341_Init(void)
     /* ILI9341 */
     err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SWRESET);
     if (FSP_SUCCESS != err) { return err; }
-    R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+    r_ili9341_delay_ms(150U);
 
     if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xCBU, pwr_a,   (uint32_t) sizeof(pwr_a))))   { return err; }
     if (FSP_SUCCESS != (err = r_ili9341_write_cmd_seq(0xCFU, pwr_b,   (uint32_t) sizeof(pwr_b))))   { return err; }
@@ -878,7 +926,7 @@ fsp_err_t R_ILI9341_Init(void)
 
     err = R_ILI9341_WriteCommand(R_ILI9341_CMD_SLPOUT);
     if (FSP_SUCCESS != err) { return err; }
-    R_BSP_SoftwareDelay(150U, BSP_DELAY_UNITS_MILLISECONDS);
+    r_ili9341_delay_ms(150U);
 
     err = R_ILI9341_WriteCommand(R_ILI9341_CMD_DISPON);
     if (FSP_SUCCESS != err) { return err; }
