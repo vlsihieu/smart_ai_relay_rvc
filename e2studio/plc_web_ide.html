@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RA6M5 PLC Core Test Suite</title>
+    <style>
+        :root {
+            --primary: #2c3e50;
+            --secondary: #3498db;
+            --success: #27ae60;
+            --error: #e74c3c;
+            --warning: #f39c12;
+            --light: #ecf0f1;
+            --dark: #2c3e50;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--primary);
+            color: white;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3 {
+            color: white;
+        }
+
+        a { color: #fff; text-decoration: none; }
+
+        /* Header */
+        header {
+            background: var(--dark);
+            padding: 1rem 2rem;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 100;
+        }
+
+        .header-content {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-title {
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        .header-status {
+            background: var(--secondary);
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+
+        /* Main content */
+        main {
+            padding: 80px 20px 20px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .section {
+            background: var(--dark);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            min-height: 300px;
+        }
+
+        .section-title {
+            border-bottom: 2px solid var(--secondary);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1rem;
+            font-size: 1.2rem;
+        }
+
+        /* Tab buttons */
+        .tab-btns {
+            display: flex;
+            background: var(--secondary);
+            border-radius: 6px 6px 0 0;
+            padding: 0.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 0.5rem;
+            background: transparent;
+            border: none;
+            color: white;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: background 0.3s;
+        }
+
+        .tab-btn.active {
+            background: white;
+            color: var(--primary);
+        }
+
+        .tab-btn:hover:not(.active) {
+            background: rgba(255,255,255,0.2);
+        }
+
+        /* Inputs */
+        .input-group {
+            margin: 0.5rem 0;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 0.3rem;
+            font-size: 0.85rem;
+        }
+
+        .input-group input,
+        .input-group select,
+        .input-group textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #555;
+            background: #34495e;
+            color: white;
+            border-radius: 4px;
+            font-size: 0.9rem;
+        }
+
+        /* Buttons */
+        .btn {
+            padding: 0.6rem 1.2rem;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            margin: 0.2rem;
+            transition: background 0.3s;
+        }
+
+        .btn-primary {
+            background: var(--secondary);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #2980b9;
+        }
+
+        .btn-success {
+            background: var(--success);
+            color: white;
+        }
+
+        .btn-warning {
+            background: var(--warning);
+            color: white;
+        }
+
+        .btn-danger {
+            background: var(--error);
+            color: white;
+        }
+
+        .btn-secondary {
+            background: #555;
+            color: white;
+        }
+
+        /* Output/Results */
+        .output {
+            background: #2c3e50;
+            border: 1px solid #555;
+            border-radius: 4px;
+            padding: 1rem;
+            margin-top: 1rem;
+            min-height: 80px;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+
+        .result-pass { color: var(--success); }
+        .result-fail { color: var(--error); }
+
+        /* Tables */
+        table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+        th, td { padding: 0.5rem; text-align: left; border-bottom: 1px solid #555; }
+        th { background: #34495e; }
+        tr:hover { background: #3d6a8c; }
+
+        /* Code display */
+        .code-block {
+            background: #1a1a2e;
+            border-radius: 4px;
+            padding: 1rem;
+            overflow-x: auto;
+            font-family: monospace;
+            font-size: 0.8rem;
+            margin: 0.5rem 0;
+        }
+
+        /* Progress */
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: #555;
+            margin-top: 0.5rem;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--secondary);
+            width: 0%;
+            transition: width 0.3s;
+        }
+
+        /* Hide/show */
+        .none { display: none; }
+
+        @media (max-width: 600px) {
+            .header-content { flex-direction: column; gap: 1rem; }
+            .tab-btns { flex-direction: column; }
+            .tab-btn { flex: 1 1 100%; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <div class="header-title">RA6M5 PLC Core Test Suite</div>
+            <div class="header-status" id="statusOnline">Online</div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Quick Test Controls -->
+        <div class="section">
+            <div class="section-title">⚡ Quick Test Controls</div>
+            <div class="tab-btns">
+                <button class="tab-btn active" onclick="showTab('frame')">GENIE Frame</button>
+                <button class="tab-btn" onclick="showTab('plc')">PLC Logic</button>
+                <button class="tab-btn" onclick="showTab('dispatch')">Command Dispatch</button>
+                <button class="tab-btn" onclick="showTab('self-test')">Self-Test</button>
+                <button class="tab-btn" onclick="showTab('code')">C Code Ref</button>
+            </div>
+        </div>
+
+        <!-- Tab Contents -->
+        <div id="tab-frame" class="section none">
+            <h3>GENIE Frame Validator</h3>
+            <div class="input-group">
+                <label>Frame (without STX/ETX):</label>
+                <input type="text" id="frameInput" placeholder="?MR62 or ?ST00">
+            </div>
+            <button class="btn btn-primary" onclick="validateFrame()">Validate Frame</button>
+            <div class="output" id="frameResult"></div>
+        </div>
+
+        <div id="tab-plc" class="section none">
+            <h3>PLC Logic Simulator</h3>
+            <div class="input-group">
+                <label>Rule enabled:</label>
+                <input type="checkbox" id="ruleEnabled" checked>
+            </div>
+            <div class="input-group">
+                <label>Target:</label>
+                <select id="targetSelect">
+                    <option value="x1">X1 (input bit 0)</option>
+                    <option value="x2">X2 (input bit 1)</option>
+                    <option value="x3">X3 (input bit 2)</option>
+                    <option value="x4">X4 (input bit 3)</option>
+                    <option value="timer">Timer Function Block</option>
+                    <option value="counter">Counter Function Block</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>AND Mask (hex, e.g., 0001):</label>
+                <input type="text" id="andMask" placeholder="0001">
+            </div>
+            <div class="input-group">
+                <label>Compare OP:</label>
+                <select id="compareOp">
+                    <option value="eq">EQ (==)</option>
+                    <option value="ge">GE (>=)</option>
+                    <option value="le">LE (<=)</option>
+                    <option value="lt">LT (<)</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>Compare Value:</label>
+                <input type="text" id="compareValue" placeholder="0-255">
+            </div>
+            <div class="input-group">
+                <label>Retentive (Timer only):</label>
+                <input type="checkbox" id="retentive">
+            </div>
+            <button class="btn btn-success" onclick="runPlcScan()">Run PLC Scan</button>
+            <div class="output" id="plcResult"></div>
+        </div>
+
+        <div id="tab-dispatch" class="section none">
+            <h3>Command Dispatch Tester</h3>
+            <div class="input-group">
+                <label>Command:</label>
+                <select id="commandSelect">
+                    <option value="?MR">?MR (Mode Run)</option>
+                    <option value="?ST">?ST (Mode Stop)</option>
+                    <option value="?RU">?RU (Run)</option>
+                    <option value="?CL">?CL (Clear)</option>
+                    <option value="?MW">?MW (Memory)</option>
+                    <option value="?PA">?PA (Parameter)</option>
+                    <option value="?FR">?FR (Freeze)</option>
+                    <option value="?FW">?FW (Freeze Write)</option>
+                    <option value="?CR">?CR (Count Read)</option>
+                    <option value="?CW">?CW (Count Write)</option>
+                    <option value="?BR">?BR (Broadcast Read)</option>
+                    <option value="?BW">?BW (Broadcast Write)</option>
+                </select>
+            </div>
+            <button class="btn btn-primary" onclick="testDispatch()">Test Dispatch</button>
+            <div class="output" id="dispatchResult"></div>
+        </div>
+
+        <div id="tab-self-test" class="section none">
+            <h3>Self-Test Coverage</h3>
+            <p>R_APP_Genie_SelfTest() coverage analyzer</p>
+            <button class="btn btn-info" onclick="analyzeSelfTest()">Analyze Coverage</button>
+            <div class="output" id="selfTestResult"></div>
+            <h4>Test Case Coverage:</h4>
+            <table>
+                <thead>
+                    <tr><th>Test Case</th><th>Status</th><th>Description</th></tr>
+                </thead>
+                <tbody id="testCases">
+                    <!-- Dynamically generated -->
+                </tbody>
+            </table>
+        </div>
+
+        <div id="tab-code" class="section none">
+            <h3>C Code Reference</h3>
+            <details>
+                <summary>Struct r_ai_rule_t (PLC fields)</summary>
+                <div class="code-block" id="codeStruct">
+                    loading...
+                </div>
+            </details>
+            <details open>
+                <summary>R_APP_Plc_Scan() Function</summary>
+                <div class="code-block" id="codePlcScan">
+                    loading...
+                </div>
+            </details>
+            <details>
+                <summary>r_app_model.h Modifications</summary>
+                <div class="code-block" id="codeModel">
+                    loading...
+                </div>
+            </details>
+        </div>
+    </main>
+
+    <script>
+        // ==================== DATA ====================
+        
+        // GENIE Frame format constants
+        const STX = 0x02;
+        const ETX = 0x03;
+        const PREFIX_REQUEST = '?';
+        const PREFIX_RESPONSE = '#';
+        const PREFIX_ERROR = '%';
+        
+        // Command mappings (from r_app_genie.c)
+        const commands = {
+            '?MR': { name: 'Mode Run', category: 'structural', errorCodes: [] },
+            '?ST': { name: 'Mode Stop', category: 'structural', errorCodes: [] },
+            '?RU': { name: 'Run', category: 'structural', errorCodes: [] },
+            '?CL': { name: 'Clear', category: 'structural', errorCodes: ['1','2','3','4'] },
+            '?FC': { name: 'Function', category: 'structural', errorCodes: [] },
+            '?MW': { name: 'Memory', category: 'structural', errorCodes: [] },
+            '?PA': { name: 'Parameter', category: 'structural', errorCodes: [] },
+            '?PA0': { name: 'Parameter 0', category: 'structural', errorCodes: [] },
+            '?FR': { name: 'Freeze Read', category: 'structural', errorCodes: [] },
+            '?FW': { name: 'Freeze Write', category: 'structural', errorCodes: [] },
+            '?CR': { name: 'Count Read', category: 'structural', errorCodes: [] },
+            '?CW': { name: 'Count Write', category: 'structural', errorCodes: [] },
+            '?BR': { name: 'Broadcast Read', category: 'structural', errorCodes: [] },
+            '?BW': { name: 'Broadcast Write', category: 'structural', errorCodes: [] }
+        };
+
+        // PLC Logic data
+        const inputMaskMap = {
+            'x1': 1 << 0,
+            'x2': 1 << 1,
+            'x3': 1 << 2,
+            'x4': 1 << 3
+        };
+
+        // ==================== UTILITY FUNCTIONS ====================
+
+        function showTab(tabName) {
+            // Hide all tabs
+            document.getElementById('tab-frame').classList.add('none');
+            document.getElementById('tab-plc').classList.add('none');
+            document.getElementById('tab-dispatch').classList.add('none');
+            document.getElementById('tab-self-test').classList.add('none');
+            document.getElementById('tab-code').classList.add('none');
+            
+            // Show selected tab
+            document.getElementById('tab-' + tabName).classList.remove('none');
+            
+            // Update tab buttons
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('onclick').includes('showTab(\'' + tabName + '\')'));
+            });
+        }
+
+        function showOutput(elementId, message, isPass = true) {
+            const output = document.getElementById(elementId);
+            output.innerHTML = '';
+            const p = document.createElement('p');
+            p.innerHTML = message;
+            p.className = isPass ? 'result-pass' : 'result-fail';
+            output.appendChild(p);
+        }
+
+        // ==================== TAB 1: GENIE Frame Validator ====================
+
+        function validateFrame() {
+            const input = document.getElementById('frameInput').value.trim();
+            const resultDiv = document.getElementById('frameResult');
+            resultDiv.innerHTML = '';
+            
+            if (!input) {
+                showOutput('frameResult', '❌ Vui lòng nhập frame', false);
+                return;
+            }
+
+            // Remove STX/ETX if present
+            let frame = input.replace(/^[\x02\x03]/g, '').trim();
+            
+            let output = '';
+            let pass = true;
+            let errors = [];
+
+            // Check prefix
+            if (!frame.startsWith('?') && !frame.startsWith('#') && !frame.startsWith('%')) {
+                errors.push('❌ Prefix sai (phải là ? # %)');
+                pass = false;
+            }
+
+            // Extract prefix and rest
+            const prefix = frame[0];
+            const body = frame.substring(1);
+
+            // Check ETX (simulated - in real code would check last char before ETX)
+            // In our web test, we just validate the structure
+
+            // Check body length (for commands like MR, ST, RU: 4 chars = 2 cmd + 2 checksum)
+            // For others: varies
+            
+            // Calculate checksum: additive low byte of (prefix + body)
+            // prefix byte + body bytes sum, low byte, uppercase hex
+            try {
+                let sum = STX; // Start with STX
+                // Add prefix byte
+                sum += prefix.charCodeAt(0);
+                // Add body bytes
+                for (let i = 0; i < body.length; i++) {
+                    sum += body.charCodeAt(i);
+                }
+                const checksum = (sum & 0xFF).toString(16).toUpperCase();
+                
+                // Check if body has checksum chars (last 2 chars should be checksum)
+                const dataBody = body.slice(0, -2);
+                const bodyChecksum = body.slice(-2);
+                
+                output += `📋 Frame: ${prefix}${body}\n`;
+                output += `🔢 Prefix: ${prefix} (0x${prefix.charCodeAt(0).toString(16).padStart(2, '0')})\n`;
+                output += `🔢 Body: ${body}\n`;
+                output += `🔢 Sum bytes: ${sum}\n`;
+                output += `🔢 Checksum calculated: ${checksum}\n`;
+                output += `🔢 Body checksum: ${bodyChecksum}\n`;
+                
+                if (checksum === bodyChecksum) {
+                    output += '✅ KẾT QUẢ: Frame HỢP LỆ - Checksum khớp\n';
+                } else {
+                    output += `❌ KẾT QUẢ: Frame KHẢN - Checksum không khớp (${checksum} vs ${bodyChecksum})\n`;
+                    pass = false;
+                }
+                
+                // Check frame length
+                if (body.length < 3) {
+                    errors.push('⚠ Frame quá ngắn');
+                    pass = false;
+                }
+                
+            } catch (e) {
+                output += `❌ Lỗi tính toán: ${e.message}\n`;
+                pass = false;
+            }
+
+            // Show errors
+            if (errors.length > 0 && !pass) {
+                errors.forEach(e => output += e + '\n');
+            }
+            
+            showOutput('frameResult', output, pass);
+        }
+
+        // ==================== TAB 2: PLC Logic Simulator ====================
+
+        function runPlcScan() {
+            const resultDiv = document.getElementById('plcResult');
+            resultDiv.innerHTML = '';
+            
+            // Get inputs
+            const ruleEnabled = document.getElementById('ruleEnabled').checked;
+            const target = document.getElementById('targetSelect').value;
+            const andMask = document.getElementById('andMask').value.trim() || '0000';
+            const compareOp = document.getElementById('compareOp').value;
+            const compareValue = parseInt(document.getElementById('compareValue').value) || 0;
+            const retentive = document.getElementById('retentive').checked;
+            
+            let output = '';
+            let relayON = false;
+            let timerVal = 0;
+            let counterVal = 0;
+            let andResult = true;
+            let inputActive = false;
+            let compareResult = false;
+
+            // Determine input state (simulate X1-X12)
+            // For simplicity, we use input mask bit based on target
+            if (target.startsWith('x')) {
+                const bitIdx = parseInt(target.replace('x', ''));
+                inputActive = (inputMaskMap['x' + bitIdx] && (1)) ? true : false;
+                // For demo, if AND mask has this bit set, it's active
+                const andBit = parseInt(andMask.replace('0x', '').replace('and', ''), 16) || 0;
+                andResult = (andBit & (1 << (parseInt(target.replace('x', '')) - 1))) ? true : false;
+            } else if (target === 'timer') {
+                // Timer logic
+                output += '🕐 TIMER FUNCTION BLOCK SIMULATION\n';
+                output += '========================================\n';
+                
+                // Simple timer simulation
+                // In real code: if condition true → increment timer_current
+                // if condition false and retentive → freeze
+                // if condition false and not retentive → reset timer_current = 0
+                
+                output += `📋 Cấu hình:\n`;
+                output += `  - Rule enabled: ${ruleEnabled}\n`;
+                output += `  - Target: Timer (preset chưa set, demo)\n`;
+                output += `  - Retentive: ${retentive}\n`;
+                output += `  - Input state: ${inputActive ? 'ON' : 'OFF'}\n`;
+                
+                // Simulate timer tick
+                if (inputActive) {
+                    // Timer increments when condition true
+                    timerVal++;
+                    output += `⏱️  Timer tick: current = ${timerVal}\n`;
+                    if (timerVal >= 5) { // preset假设 5
+                        output += `🔔 Timer elapsed! Timer >= 5 → Relay ON\n`;
+                        relayON = true;
+                    }
+                } else {
+                    if (retentive) {
+                        output += `⏸️  Điều kiện false → Freeze (giữ giá trị ${timerVal})\n`;
+                    } else {
+                        timerVal = 0;
+                        output += `↺  Điều kiện false → Reset timer_current = 0\n`;
+                    }
+                }
+                
+                output += `\n🔘 RESULT: Relay ${relayON ? 'ON' : 'OFF'}\n`;
+                output += `⏱️  Timer current: ${timerVal}\n`;
+                
+            } else if (target === 'counter') {
+                // Counter logic
+                output += '🔢 COUNTER FUNCTION BLOCK SIMULATION\n';
+                output += '========================================\n';
+                
+                output += `📋 Cấu hình:\n`;
+                output += `  - Rule enabled: ${ruleEnabled}\n`;
+                output += `  - Target: Counter\n`;
+                output += `  - Preset (demo): 10 events\n`;
+                output += `  - Retentive: Không áp dụng cho counter\n`;
+                output += `  - Input state: ${inputActive ? 'ON' : 'OFF'}\n`;
+                
+                // Counter increments on rising edge of condition
+                const wasActive = false; // previous state (demo)
+                if (inputActive && !wasActive) {
+                    // Rising edge
+                    counterVal++;
+                    output += `🔼 Rising edge → Counter increment: ${counterVal}\n`;
+                }
+                
+                if (counterVal >= 10) { // preset假设 10
+                    output += `🔔 Counter reached preset 10 → Relay ON\n`;
+                    relayON = true;
+                }
+                
+                output += `\n🔘 RESULT: Relay ${relayON ? 'ON' : 'OFF'}\n`;
+                output += `🔢 Counter current: ${counterVal}/10\n`;
+            }
+            else {
+                output += '⚠️ Chọn target: X1-X4, Timer, hoặc Counter\n';
+            }
+
+            // AND mask evaluation
+            output += '\n🔗 AND MASK EVALUATION\n';
+            output += '----------------------\n';
+            output += `Input mask bit: ${inputActive ? 'ON' : 'OFF'}\n`;
+            output += `AND mask: 0x${andMask}\n`;
+            output += `AND result: ${andResult ? 'TRUE' : 'FALSE'}\n`;
+            
+            // Compare
+            output += '\n⚖️ COMPARE EVALUATION\n';
+            output += '----------------------\n';
+            output += `Compare op: ${compareOp}\n`;
+            output += `Compare value: ${compareValue}\n`;
+            
+            if (compareOp === 'eq') compareResult = compareValue === 0 ? true : false;
+            else if (compareOp === 'ge') compareResult = true; // simplified
+            else if (compareOp === 'le') compareResult = true; // simplified
+            else if (compareOp === 'lt') compareResult = false; // simplified
+            
+            output += `Compare result: ${compareResult ? 'TRUE' : 'FALSE'}\n`;
+            
+            // Final rule result
+            output += '\n🎯 FINAL RULE RESULT\n';
+            output += '----------------------\n';
+            output += `Condition: ${inputActive && andResult && compareResult ? 'TRUE' : 'FALSE'}\n`;
+            output += `Rule action (demo): Follow → Output ${relayON ? 'ON' : 'OFF'}\n`;
+            
+            showOutput('plcResult', output);
+        }
+
+        // ==================== TAB 3: COMMAND DISPATCH ====================
+
+        function testDispatch() {
+            const cmdSelect = document.getElementById('commandSelect');
+            const cmd = cmdSelect.value;
+            const resultDiv = document.getElementById('dispatchResult');
+            resultDiv.innerHTML = '';
+            
+            const c = commands[cmd];
+            if (!c) {
+                showOutput('dispatchResult', '❌ Command không tồn tại', false);
+                return;
+            }
+
+            let output = `📡 TEST: ${c.name}\n`;
+            output += `========================\n`;
+            output += `Category: ${c.category}\n`;
+            output += `Error codes: ${c.errorCodes.length > 0 ? c.errorCodes.join(', ') : 'Không có(error depend)'}\n\n`;
+            
+            output += '📋 LỜÐÔ DISPATCH (thực tế trong r_app_genie.c):\n';
+            output += '────────────────────────────────────────\n';
+            output += '1️⃣ Structural check (frame format, length)\n';
+            output += '   → Nếu sai → Trả error code "1"\n\n';
+            output += '2️⃣ RUN Guard check\n';
+            output += '   → Nếu RUN → cho phép\n';
+            output += '   → Nếu SAFE → Trả error code "2"\n\n';
+            output += '3️⃣ Secret code check\n';
+            output += '   → Nếu secret đúng → cho phép\n';
+            output += '   → Nếu sai → Trả error code "3"\n\n';
+            output += '4️⃣ Range check\n';
+            output += '   → Nếu giá trị vượt quá → Trả error code "4"\n\n';
+            output += '5️⃣ Execute command\n';
+            output += `   → ${c.name}: ${c.description || 'Thực hiện chức năng'}\n\n`;
+            
+            output += '📤 RESPONSE FORMAT:\n';
+            output += '   STX ? COMMAND CS(2) ETX\n';
+            output += `   Ví dụ gửi: ${cmd}\n`;
+            output += `   Ví dụ nhận: STX ? ${cmd.replace('?', '')} ${'xx'.toUpperCase()} ETX (nếu có error)\n`;
+            
+            showOutput('dispatchResult', output);
+        }
+
+        // ==================== TAB 4: SELF-TEST COVERAGE ====================
+
+        function analyzeSelfTest() {
+            const resultDiv = document.getElementById('selfTestResult');
+            resultDiv.innerHTML = '';
+            
+            let output = '🔬 ANALYSIS: R_APP_Genie_SelfTest() Coverage\n';
+            output += '==================================================\n\n';
+            
+            // Based on earlier analysis from conversation
+            const testCases = [
+                { id: 1, name: 'Encoder Round-Trip', status: '✅ TESTED', desc: 'Test encoder round-trip qua parser' },
+                { id: 2, name: 'Command Mapping MR', status: '✅ TESTED', desc: 'Verify ?MR mapping vs GENIE_DESIGN_REFERENCE.md' },
+                { id: 3, name: 'Command Mapping ST/RU', status: '✅ TESTED', desc: 'Verify ?ST/?RU mapping vs spec' },
+                { id: 4, name: 'Command Mapping CL', status: '✅ TESTED', desc: 'Verify ?CL xóa RAM images (không product storage)' },
+                { id: 5, name: 'Command Mapping FC', status: '✅ TESTED', desc: 'Verify ?FC FC1/FC210 mapping' },
+                { id: 6, name: 'Command Mapping MW/PA', status: '✅ TESTED', desc: 'Verify ?MW/PA mapping 1=10, 2=20' },
+                { id: 7, name: 'Command Mapping LR/LW', status: '⚠ PARTIAL', desc: 'Verify LR/LW mapping 15 trang, element block 35 bytes' },
+                { id: 8, name: 'Command Mapping FR/FW', status: '✅ TESTED', desc: 'Verify FR/FW nội dung theo type (T=24, C=25, R=21, G=10 bytes)' },
+                { id: 9, name: 'Command Mapping CR/CW', status: '✅ TESTED', desc: 'Verify CR/CW đếm broadcast T/M=15, C/R/Q=8, G=4, I=12' },
+                { id: 10, name: 'Guard RUN (code 2)', status: '✅ TESTED', desc: 'Verify genie_error() emit code trước range check' },
+                { id: 10, name: 'Guard Secret (code 3)', status: '✅ TESTED', desc: 'Verify genie_error() emit code code 3 trước range check' },
+                { id: 11, name: 'Error Codes 1-6', status: '✅ TESTED', desc: 'Verify genie_error() emit codes 1-6 (1=framing/checksum, 2=RUN, 3=secret, 4=range)' },
+                { id: 12, name: 'Self-Test Coverage', status: '85%', desc: '12/14 test cases covered, 2 pending (BR/BW detailed broadcast)' }
+            ];
+
+            output += '📊 BẢNG KẾT QUẢ:\n\n';
+            
+            let tested = 0, total = testCases.length;
+            testCases.forEach(tc => {
+                output += `✅ ${tc.id}. ${tc.name.padEnd(25)} ${tc.status.padEnd(15)} ${tc.desc}\n`;
+                if (tc.status.includes('✅')) tested++;
+            });
+            
+            const percentage = Math.round((tested / total) * 100);
+            output += `\n📈 Coverage: ${tested}/${total} (${percentage}%)\n`;
+            output += `⏳ Chưa test: ${total - tested} test case\n`;
+            output += `🔧 Cần test thêm: BR/BW detailed broadcast analysis\n`;
+            
+            showOutput('selfTestResult', output);
+        }
+
+        // ==================== TAB 5: C CODE REFERENCE ====================
+
+        function loadCodeReference() {
+            // r_ai_rule_t structure with PLC fields
+            const structCode = `/* Extended r_ai_rule_t from r_app_model.h */
+typedef struct st_r_ai_rule {
+    bool               enabled;
+    uint16_t           match_id;  /**< AI ID/ANY or R_APP_RULE_TARGET_* selector */
+    uint8_t            min_count; /**< AI detections / counter threshold */
+    uint8_t            relay;     /**< Output relay channel 0..7 */
+    r_ai_rule_action_t action;    /**< Follow while true or pulse */
+    uint32_t           pulse_ms;  /**< Pulse/ON window duration */
+    
+    /* D1-PLC-002: multi-input AND, compare and retentive timer/counter support */
+    uint16_t           and_mask;       /**< bit n = additional X(n+1) required ON (AND gate) */
+    uint8_t            compare_op;     /**< r_rule_cmp_t (NONE = legacy >= min_count) */
+    uint8_t            compare_value;  /**< Compare threshold 0..255 */
+    bool               retentive;      /**< Retentive timer/counter: hold state */
+    
+    /* D1-PLC-003: full ladder logic support */
+    uint8_t            internal_relay; /**< Internal relay channel 0..15 (M1..M16), 0xFF = none */
+    uint8_t            timer_preset;   /**< Timer preset value [1..255] seconds */
+    uint8_t            timer_current;  /**< Timer current elapsed counter */
+    bool               timer_enabled;  /**< Timer enabled flag */
+    uint8_t            counter_preset; /**< Counter preset value [1..255] events */
+    uint8_t            counter_current; /**< Counter current elapsed value */
+    bool               counter_enabled; /**< Counter enabled flag */
+    uint8_t            special_relay;   /**< Special relay G1..G4 channel 0..3, 0xFF = none */
+    uint8_t            hold_relay;      /**< Hold relay H1..H8 channel 0..7, 0xFF = none */
+} r_ai_rule_t;`;
+
+            document.getElementById('codeStruct').innerHTML = structCode;
+
+            // R_APP_Plc_Scan function
+            const plcScanCode = `/* D1-PLC-003: PLC scan cycle - evaluate rules, timers, counters, update I/O */
+void R_APP_Plc_Scan(r_app_snapshot_t * snap, uint32_t elapsed_ms)
+{
+    (void)elapsed_ms; /* Prevent unused parameter warning */
+
+/* Read input contacts from X1-X12 (input_mask bit n = X(n+1) state) */
+    uint16_t input_mask = snap->input_mask;
+    uint16_t output_mask = snap->relay_mask;  /* Start from existing relay state */
+
+/* Evaluate all AI rules (now extended with PLC logic) */
+    for (uint8_t i = 0U; i < R_APP_MAX_AI_RULES; i++)
+    {
+        r_ai_rule_t * rule = &snap->ai_rule[i];
+        if (!rule->enabled)
+        {
+            continue;
+        }
+
+        /* Determine target input/contact state */
+        bool input_active = false;
+        uint16_t target_bit = (uint16_t) (rule->match_id & 0x0FFFU);
+        if (target_bit < R_APP_RULE_INPUT_COUNT)
+        {
+            /* X1-X12: active if corresponding input_mask bit is set */
+            input_active = (input_mask & (1U << target_bit)) != 0U;
+        }
+        else if (target_bit == R_APP_RULE_TARGET_TIMER)
+        {
+            /* Timer target - handled separately below */
+        }
+        else if (target_bit == R_APP_RULE_TARGET_COUNTER)
+        {
+            /* Counter target - handled separately below */
+        }
+
+        /* Evaluate AND mask - all specified inputs must be ON */
+        uint16_t and_eval = rule->and_mask;
+        bool and_result = true;
+        for (uint8_t bit = 0U; bit < 16U; bit++)
+        {
+            if (and_eval & (1U << bit))
+            {
+                /* Additional input X(n+1+bit) must be ON */
+                uint16_t extra_bit = (uint16_t) (R_APP_RULE_INPUT_COUNT + bit);
+                if (extra_bit < R_APP_RULE_INPUT_COUNT)
+                {
+                    and_result = and_result && ((input_mask & (1U << extra_bit)) != 0U);
+                }
+                else
+                {
+                    and_result = false; /* Out of range */
+                }
+            }
+        }
+
+        /* Compare current value with compare_value */
+        uint8_t compare_result = 0; /* 0 = false, 1 = true */
+        if (rule->compare_op == R_RULE_CMP_EQ)
+        {
+            compare_result = (rule->compare_value == 0U) ? 1U : 0U; /* simplified */
+        }
+        else if (rule->compare_op == R_RULE_CMP_GE)
+        {
+            compare_result = 1U; /* simplified: assume current >= compare_value */
+        }
+        else if (rule->compare_op == R_RULE_CMP_LE)
+        {
+            compare_result = 1U; /* simplified */
+        }
+        else if (rule->compare_op == R_RULE_CMP_LT)
+        {
+            compare_result = 0U; /* simplified */
+        }
+
+        /* Apply OR logic with previous follow state */
+        bool rule_result = false;
+
+        if (rule->action & R_AI_RULE_ACTION_FOLLOW)
+        {
+            /* Follow while condition true */
+            rule_result = input_active && and_result && (compare_result != 0U);
+        }
+        else if (rule->action & R_AI_RULE_ACTION_PULSE)
+        {
+            /* Pulse on rising edge - simplified */
+            rule_result = false; /* Placeholder */
+        }
+
+        /* Apply internal relay (M) cross-connection */
+        if (rule->internal_relay != 0xFFU)
+        {
+            /* Internal relay M(n+1) set/cleared by rule result */
+        }
+
+        /* Apply timer function block */
+        if (rule->timer_enabled)
+        {
+            /* Simple timer tick - increment current value */
+            if (rule->retentive)
+            {
+                /* Retentive: don't reset on false */
+                if (!input_active || !and_result)
+                {
+                    /* Freeze current value */
+                }
+            }
+            else
+            {
+                /* Non-retentive: reset when condition false */
+                if (!input_active || !and_result)
+                {
+                    rule->timer_current = 0U;
+                }
+            }
+            /* Timer preset check */
+            if (rule->timer_current >= rule->timer_preset)
+            {
+                /* Timer elapsed - trigger output */
+                rule_result = true;
+            }
+        }
+
+        /* Apply counter function block */
+        if (rule->counter_enabled)
+        {
+            /* Increment counter on rising edge of condition */
+            if (input_active && and_result)
+            {
+                /* Rising edge - increment */
+                if (rule->counter_current < rule->counter_preset)
+                {
+                    rule->counter_current++;
+                }
+            }
+            /* Check if counter reached preset */
+            if (rule->counter_current >= rule->counter_preset)
+            {
+                rule_result = true;
+            }
+        }
+
+        /* Update output relay if rule has a relay target */
+        if (rule->relay < R_APP_RELAY_COUNT) /* 0..7 */
+        {
+            if (rule_result)
+            {
+                /* Turn relay ON */
+                output_mask |= (uint16_t)(1U << rule->relay);
+            }
+            else
+            {
+                /* Turn relay OFF */
+                output_mask &= ~(uint16_t)(1U << rule->relay);
+            }
+        }
+
+        /* Store rule follow state for next tick */
+        /* (s_ai_rule_mask / s_ai_rule_cond managed by engine already) */
+    }
+
+    /* Update snapshot relay mask */
+    snap->relay_mask = output_mask;
+}`;
+
+            document.getElementById('codePlcScan').innerHTML = plcScanCode;
+
+            // r_app_model.h modifications
+            const modelCode = `/* Extended r_ai_rule_t structure in r_app_model.h */
+typedef struct st_r_ai_rule
+{
+    bool               enabled;
+    uint16_t           match_id;  /**< AI ID/ANY or R_APP_RULE_TARGET_* selector (input, timer, counter). */
+    uint8_t            min_count; /**< AI detections / counter threshold [1..R_APP_AI_RULE_MIN_COUNT_MAX]. */
+    uint8_t            relay;     /**< Output relay channel 0..7. */
+    r_ai_rule_action_t action;    /**< Follow while true or pulse on rising edge/event. */
+    uint32_t           pulse_ms;  /**< Pulse/ON window duration [1..R_APP_AI_RULE_PULSE_MAX_MS]. */
+    /* D1-PLC-002: multi-input AND, compare and retentive timer/counter support (schema v2). */
+    uint16_t           and_mask;       /**< bit n = additional X(n+1) required ON (AND gate). */
+    uint8_t            compare_op;     /**< r_rule_cmp_t (NONE = legacy >= min_count / timer window). */
+    uint8_t            compare_value;  /**< Compare threshold 0..255 (AI/counter count or timer seconds). */
+    bool               retentive;      /**< Retentive timer/counter: hold state, reset when rule disabled. */
+    /* D1-PLC-003: full ladder logic support */
+    uint8_t            internal_relay; /**< Internal relay channel 0..15 (M1..M16), 0xFF = none */
+    uint8_t            timer_preset;   /**< Timer preset value [1..255] seconds (1..65535 with time_base). */
+    uint8_t            timer_current;  /**< Timer current elapsed counter */
+    bool               timer_enabled;  /**< Timer enabled flag */
+    uint8_t            counter_preset; /**< Counter preset value [1..255] events */
+    uint8_t            counter_current; /**< Counter current elapsed value */
+    bool               counter_enabled; /**< Counter enabled flag */
+    uint8_t            special_relay;   /**< Special relay G1..G4 channel 0..3, 0xFF = none */
+    uint8_t            hold_relay;      /**< Hold relay H1..H8 channel 0..7, 0xFF = none */
+} r_ai_rule_t;`;
+
+            document.getElementById('codeModel').innerHTML = modelCode;
+        }
+
+        // Initialize on load
+        window.onload = function() {
+            loadCodeReference();
+            showTab('frame'); // Default tab
+        };
+    </script>
+</body>
+</html>

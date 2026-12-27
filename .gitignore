@@ -1,0 +1,19 @@
+# e2studio build output
+**/Debug/
+**/Release/
+*.o
+*.d
+*.elf
+*.hex
+*.map
+*.lst
+*.log
+*.bak
+*.tmp
+
+# IDE / tool local state
+.metadata/
+RemoteSystemsTempFiles/
+.settings/
+*.bin
+root_flash.bin
