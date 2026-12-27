@@ -11,6 +11,7 @@ Status: Batch 1+2 code complete (builds 0-warning); hardware verification pendin
 | [Theme & assets](21-theme-and-assets.md) | Siemens light palette, EEZ theme walk, fonts, RGB565 icon overlays, status colors |
 | [Internationalization](22-internationalization.md) | EN / 繁體中文（台灣）switching in Settings, dictionary + TC subset fonts, persistence, remaining gaps |
 | [UI gaps checklist](23-ui-gaps-checklist.md) | Open items: Wi-Fi/Web integration, AI Learn, i18n leftovers, on-device verification per screen |
+| [QR & web app note](24-qr-and-web-app.md) | QR screen behavior (Wi-Fi credentials → device URL), firmware-served HTTP page, limits, board test steps |
 
 ## Screens (in navigation order)
 | # | Screen | Doc | Type |
