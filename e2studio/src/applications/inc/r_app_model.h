@@ -291,6 +291,7 @@ typedef struct st_r_app_snapshot
     r_net_state_t wifi_state;
     int8_t        wifi_rssi_dbm;
     char          ip[16];
+    char          ssid[24];              /**< Connected SoftAP SSID when known (empty otherwise). */
     bool          webapp_online;
     bool          usb_connected;
 

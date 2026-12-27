@@ -80,7 +80,7 @@ LV_FONT_DECLARE(lv_font_tc_14);
 #define UI_QR_PIN_LIFETIME_MS   (300000U)   /**< QR access PIN is regenerated every 5 minutes. */
 #define UI_CONFIRM_TIMEOUT_MS   (3000U)     /**< "Tap again to confirm" window for Restart / Factory Reset. */
 #define UI_LIST_VISIBLE_ROWS    (5U)        /**< Settings rows that fit in the 156 px list viewport. */
-#define UI_RD_ROW_COUNT         (8U)        /**< Rows on the dynamic Relay Details screen. */
+#define UI_RD_ROW_COUNT         (9U)        /**< Rows on the dynamic Relay Details screen. */
 #define UI_RD_PULSE_PRESET_COUNT (5U)       /**< Pulse duration presets cycled with LEFT/RIGHT. */
 #define UI_AR_VISIBLE_ROWS      (6U)        /**< Rule rows visible on the dynamic AI Rules screen. */
 #define UI_AR_PULSE_PRESET_COUNT (6U)       /**< Pulse duration presets cycled in AI rule edit mode. */
@@ -111,7 +111,9 @@ typedef enum e_ui_set_view
     UI_SET_LIST = 0,   /**< 10-item settings list. */
     UI_SET_DATETIME,   /**< In-place date & time editor. */
     UI_SET_DEVINFO,    /**< In-place device information view. */
-    UI_SET_DISPLAY     /**< In-place Display / Touch calibration and diagnostics view. */
+    UI_SET_DISPLAY,    /**< In-place Display / Touch calibration and diagnostics view. */
+    UI_SET_WIFI,       /**< In-place Wi-Fi state + SoftAP/WPS actions view. */
+    UI_SET_NAMEEDIT    /**< In-place device/relay name editor (shared by DevInfo and Relay Details). */
 } ui_set_view_t;
 
 typedef enum e_ui_cal_mode
@@ -161,6 +163,15 @@ static uint8_t           s_dt_month;
 static uint8_t           s_dt_day;
 static uint8_t           s_dt_hour;
 static uint8_t           s_dt_minute;
+static uint8_t           s_name_target;    /**< Name editor target: 0 = device name, 1 = relay name. */
+static uint8_t           s_name_ch;        /**< Relay channel whose name is being edited (relay target only). */
+static bool              s_name_from_rd;   /**< Name editor was opened from Relay Details (return there on close). */
+static char              s_name_buf[R_APP_NAME_LEN]; /**< Editable copy of the name being edited. */
+static uint8_t           s_name_len;       /**< Current edited name length (excluding NUL). */
+static uint8_t           s_name_pos;       /**< Cursor position 0..s_name_len (== len is the append slot). */
+static bool              s_qr_kick;        /**< Wi-Fi SoftAP auto-start already requested for this QR entry. */
+static bool              s_ai_forget_armed;   /**< AI Forget double-tap confirmation armed. */
+static uint32_t          s_ai_forget_until;   /**< LVGL tick until the AI Forget confirmation stays valid. */
 static ui_diag_view_t    s_diag_view;
 static uint8_t           s_diag_page;
 static uint32_t          s_qr_pin;
@@ -182,7 +193,7 @@ static lv_obj_t *        s_rd_la[UI_RD_ROW_COUNT];
 static lv_obj_t *        s_rd_lb[UI_RD_ROW_COUNT];
 static bool              s_rd_active;     /**< True while the dynamic Relay Details screen is displayed. */
 static uint8_t           s_rd_channel;    /**< Relay 0..7 shown on Relay Details. */
-static uint8_t           s_rd_sel;        /**< Selected row 0..7 on Relay Details. */
+static uint8_t           s_rd_sel;        /**< Selected row 0..8 on Relay Details. */
 
 static uint32_t const    s_rd_pulse_presets[UI_RD_PULSE_PRESET_COUNT] =
 {
@@ -267,6 +278,7 @@ static void ui_open_storage(void);
 static void ui_st_back(void);
 static void ui_st_activate(void);
 static void ui_display_activate(uint8_t idx);
+static void ui_open_relay_details(uint8_t ch);
 static void ui_cal_start(void);
 static void ui_cal_stop(void);
 static void ui_cal_done_or_cancel(void);
@@ -338,6 +350,7 @@ static const struct
     { UI_TR_SUFFIX, " edges", " 邊緣" },
     { UI_TR_SUFFIX, " Follow", " 跟隨" },
     { UI_TR_SUFFIX, " warn", " 警告" },
+    { UI_TR_SUFFIX, " WARN", " 警告" },
     { UI_TR_SUFFIX, " issue(s)", " 個問題" },
     { UI_TR_SUFFIX, " (on connect)", "（連線時套用）" },
     { UI_TR_SUFFIX, "  ID map ready", "  ID 對應就緒" },
@@ -1935,15 +1948,39 @@ static void ui_refresh_ai_detail(r_app_snapshot_t const * s)
     ui_bind_hint(SCREEN_ID_AI_DETAIL, objects.ai_detail_hint, s, "Actions " UI_GLYPH_RIGHT);
 }
 
+/* First visible AI Actions row: the EEZ screen has 4 rows for 6 actions, so the window follows s_sel. */
+static uint32_t ui_ai_actions_top(void)
+{
+    uint32_t const sel = (uint32_t) s_sel;
+    uint32_t       top = 0U;
+
+    if (sel >= 2U)
+    {
+        top = sel - 2U;
+        if (top > 2U)
+        {
+            top = 2U;
+        }
+    }
+
+    return top;
+}
+
 static void ui_refresh_ai_actions(r_app_snapshot_t const * s)
 {
+    static char const * const labels[6] =
+    {
+        "Test Recognition", "View AI-Relay Rules", "Reconnect Module", "", "Learn Object", "Forget Learned"
+    };
     lv_obj_t * rows[4];
     lv_obj_t * la[4];
     lv_obj_t * lb[4];
-    uint32_t sel = (s_sel < 4U) ? (uint32_t) s_sel : 0U;
-    uint32_t i;
-    uint32_t ai = ((uint32_t) s->ai_selected < (uint32_t) s->ai_count) ? (uint32_t) s->ai_selected : 0U;
-    bool enabled = ((uint32_t) s->ai_count > ai) && s->ai[ai].enabled;
+    char       buff[16];
+    uint32_t   sel = (s_sel < 6U) ? (uint32_t) s_sel : 0U;
+    uint32_t   top = ui_ai_actions_top();
+    uint32_t   i;
+    uint32_t   ai = ((uint32_t) s->ai_selected < (uint32_t) s->ai_count) ? (uint32_t) s->ai_selected : 0U;
+    bool       enabled = ((uint32_t) s->ai_count > ai) && s->ai[ai].enabled;
 
     rows[0] = objects.ai_actions_item0; la[0] = objects.ai_actions_item0_a; lb[0] = objects.ai_actions_item0_b;
     rows[1] = objects.ai_actions_item1; la[1] = objects.ai_actions_item1_a; lb[1] = objects.ai_actions_item1_b;
@@ -1952,18 +1989,17 @@ static void ui_refresh_ai_actions(r_app_snapshot_t const * s)
 
     for (i = 0U; i < 4U; i++)
     {
-        ui_row_select(rows[i], (i == sel));
+        uint32_t const act = top + i;
+
+        ui_row_select(rows[i], (act == sel));
         ui_set_text_color(la[i], UI_COLOR_WHITE);
         ui_set_text_color(lb[i], UI_COLOR_WHITE);
         ui_set_text(lb[i], "OK");
+        ui_set_text(la[i], (3U == act) ? (enabled ? "Disable Module" : "Enable Module") : labels[act]);
     }
 
-    ui_set_text(la[0], "Test Recognition");
-    ui_set_text(la[1], "View AI-Relay Rules");
-    ui_set_text(la[2], "Reconnect Module");
-    ui_set_text(la[3], enabled ? "Disable Module" : "Enable Module");
-
-    ui_set_text(objects.ai_actions_pbadge, "4/4");
+    (void) snprintf(buff, sizeof(buff), "%u/6", (unsigned int) (sel + 1U));
+    ui_set_text(objects.ai_actions_pbadge, buff);
     ui_set_text_color(objects.ai_actions_pbadge, UI_COLOR_SLATE);
     ui_bind_hint(SCREEN_ID_AI_ACTIONS, objects.ai_actions_hint, s, "OK: Select");
 }
@@ -2235,6 +2271,10 @@ static void ui_refresh_relay_details(r_app_snapshot_t const * s)
     /* 7: Safe mode (apply / release the SAFETY source) */
     ui_set_text(s_rd_lb[7], s->safety_active ? "ACTIVE" : "OFF");
     ui_set_text_color(s_rd_lb[7], s->safety_active ? UI_COLOR_AMBER : UI_COLOR_GRAY);
+
+    /* 8: Rename relay (opens the shared name editor) */
+    ui_set_text(s_rd_lb[8], s->relay_name[ch]);
+    ui_set_text_color(s_rd_lb[8], UI_COLOR_WHITE);
 
     ui_set_text(s_rd_soft, UI_GLYPH_LEFT " Control");
     ui_set_text_color(s_rd_soft, UI_COLOR_FOOTER);
@@ -2771,6 +2811,365 @@ static void ui_refresh_settings_list(r_app_snapshot_t const * s, lv_obj_t * rows
     ui_bind_hint(SCREEN_ID_SETTINGS, objects.settings_hint, s, "OK: Open");
 }
 
+/* ---- Settings > Wi-Fi sub-view and shared name editor (device name / relay rename) ---- */
+
+static void ui_refresh_settings_wifi(r_app_snapshot_t const * s, lv_obj_t * rows[10], lv_obj_t * la[10],
+                                     lv_obj_t * lb[10])
+{
+    static char const * const labels[7] =
+    {
+        "State", "SSID", "IP", "RSSI", "Start SoftAP", "Connect (WPS)", "Disconnect"
+    };
+    char     buff[56];
+    uint32_t i;
+
+    for (i = 0U; i < 10U; i++)
+    {
+        ui_set_hidden(rows[i], (i >= 7U));
+    }
+    for (i = 0U; i < 7U; i++)
+    {
+        ui_settings_row_set(rows[i], la[i], lb[i], (lv_coord_t) (i * 24U), 22, 4, 180, 200, 96);
+        ui_row_select(rows[i], (i == (uint32_t) s_sel));
+        ui_set_text(la[i], labels[i]);
+        ui_set_text_color(la[i], UI_COLOR_WHITE);
+        ui_set_text_color(lb[i], UI_COLOR_WHITE);
+    }
+
+    switch (s->wifi_state)
+    {
+        case NET_CONNECTED:
+        {
+            if (0 != (int) s->wifi_rssi_dbm)
+            {
+                (void) snprintf(buff, sizeof(buff), "CONNECTED (%d dBm)", (int) s->wifi_rssi_dbm);
+            }
+            else
+            {
+                (void) snprintf(buff, sizeof(buff), "CONNECTED");
+            }
+            break;
+        }
+        case NET_CONNECTING: (void) snprintf(buff, sizeof(buff), "CONNECTING..."); break;
+        case NET_DISCONNECTED: (void) snprintf(buff, sizeof(buff), "DISCONNECTED"); break;
+        default: (void) snprintf(buff, sizeof(buff), "NOT CONFIGURED"); break;
+    }
+    ui_set_text(lb[0], buff);
+    ui_set_text(lb[1], ('\0' != s->ssid[0]) ? s->ssid : "--");
+    ui_set_text(lb[2], ('\0' != s->ip[0]) ? s->ip : "--");
+    if (0 != (int) s->wifi_rssi_dbm)
+    {
+        (void) snprintf(buff, sizeof(buff), "%d dBm", (int) s->wifi_rssi_dbm);
+        ui_set_text(lb[3], buff);
+    }
+    else
+    {
+        ui_set_text(lb[3], "--");
+    }
+    ui_set_text(lb[4], "OK");
+    ui_set_text_color(lb[4], UI_COLOR_HINT);
+    ui_set_text(lb[5], "OK");
+    ui_set_text_color(lb[5], UI_COLOR_HINT);
+    ui_set_text(lb[6], "OK");
+    ui_set_text_color(lb[6], UI_COLOR_HINT);
+
+    ui_set_text(objects.settings_ptitle, "WI-FI");
+    ui_set_text(objects.settings_pbadge, ui_net_state_badge(s->wifi_state));
+    ui_set_text_color(objects.settings_pbadge, ui_net_state_color(s->wifi_state));
+    ui_set_text(objects.settings_soft, UI_GLYPH_LEFT " Back");
+    ui_set_text_color(objects.settings_soft, UI_COLOR_FOOTER);
+    ui_bind_hint(SCREEN_ID_SETTINGS, objects.settings_hint, s, "OK: Select");
+}
+
+static void ui_wifi_activate(uint8_t idx)
+{
+    switch (idx)
+    {
+        case 4U:
+        {
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_WIFI_START_AP, 0U);
+            R_APP_Runtime_ShowToast("Wi-Fi AP starting");
+            break;
+        }
+        case 5U:
+        {
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_WIFI_CONNECT_WPS, 0U);
+            R_APP_Runtime_ShowToast("Wi-Fi connecting");
+            break;
+        }
+        case 6U:
+        {
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_WIFI_DISCONNECT, 0U);
+            break;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
+    R_UI_Adapter_Refresh();
+}
+
+/* Character set for the name editor (uppercase letters, digits, dash, underscore, space). */
+static char const s_name_charset[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ ";
+
+static void ui_nameedit_cycle(int32_t dir)
+{
+    uint32_t const set_len = (uint32_t) (sizeof(s_name_charset) - 1U);
+    char const     cur     = (s_name_pos < s_name_len) ? s_name_buf[s_name_pos] : ' ';
+    uint32_t       idx     = set_len - 1U;
+    uint32_t       k;
+    int32_t        nidx;
+
+    for (k = 0U; k < set_len; k++)
+    {
+        if (s_name_charset[k] == cur)
+        {
+            idx = k;
+            break;
+        }
+    }
+    nidx = ((int32_t) idx + dir) % (int32_t) set_len;
+    if (nidx < 0)
+    {
+        nidx += (int32_t) set_len;
+    }
+
+    if (s_name_pos >= s_name_len)
+    {
+        char const nc = s_name_charset[(uint32_t) nidx];
+
+        if (' ' == nc)
+        {
+            return;
+        }
+        s_name_buf[s_name_len] = nc;
+        s_name_len++;
+        s_name_buf[s_name_len] = '\0';
+    }
+    else
+    {
+        s_name_buf[s_name_pos] = s_name_charset[(uint32_t) nidx];
+    }
+}
+
+static void ui_nameedit_move_cursor(int32_t delta)
+{
+    int32_t p = (int32_t) s_name_pos + delta;
+
+    if (p < 0)
+    {
+        p = 0;
+    }
+    if (p > (int32_t) s_name_len)
+    {
+        p = (int32_t) s_name_len;
+    }
+    s_name_pos = (uint8_t) p;
+}
+
+/* Renders the edited name with the cursor character bracketed (append slot shown as [_]). */
+static void ui_nameedit_format(char * const out, size_t const cap)
+{
+    size_t const start = (s_name_pos > 9U) ? (size_t) ((uint32_t) s_name_pos - 9U) : 0U;
+    size_t       o     = 0U;
+    size_t       i;
+
+    if ((NULL == out) || (0U == cap))
+    {
+        return;
+    }
+    out[0] = '\0';
+
+    for (i = start; i < (size_t) s_name_len; i++)
+    {
+        if ((i == (size_t) s_name_pos) && ((o + 2U) < cap))
+        {
+            out[o++] = '[';
+        }
+        if ((o + 1U) >= cap)
+        {
+            break;
+        }
+        out[o++] = s_name_buf[i];
+        if ((i == (size_t) s_name_pos) && ((o + 1U) < cap))
+        {
+            out[o++] = ']';
+        }
+    }
+    if ((s_name_pos >= s_name_len) && ((o + 3U) < cap))
+    {
+        out[o++] = '[';
+        out[o++] = '_';
+        out[o++] = ']';
+    }
+    out[o] = '\0';
+}
+
+static void ui_nameedit_begin(uint8_t target, uint8_t ch, bool from_rd, char const * const initial)
+{
+    size_t len = (NULL != initial) ? strlen(initial) : 0U;
+
+    if (len >= R_APP_NAME_LEN)
+    {
+        len = (size_t) (R_APP_NAME_LEN - 1U);
+    }
+    (void) memset(s_name_buf, 0, sizeof(s_name_buf));
+    if (len > 0U)
+    {
+        (void) memcpy(s_name_buf, initial, len);
+    }
+    s_name_len     = (uint8_t) len;
+    s_name_pos     = 0U;
+    s_name_target  = target;
+    s_name_ch      = ch;
+    s_name_from_rd = from_rd;
+    s_sel          = 0U;
+}
+
+static void ui_nameedit_close(void)
+{
+    if (s_name_from_rd)
+    {
+        s_name_from_rd = false;
+        ui_open_relay_details(s_name_ch);
+    }
+    else
+    {
+        s_set_view = UI_SET_DEVINFO;
+        s_sel      = 5U;
+        R_UI_Adapter_Refresh();
+    }
+}
+
+static void ui_nameedit_open_device(r_app_snapshot_t const * const s)
+{
+    ui_nameedit_begin(0U, 0U, false, (NULL != s) ? s->device_name : "");
+    s_set_view = UI_SET_NAMEEDIT;
+    R_UI_Adapter_Refresh();
+}
+
+static void ui_nameedit_open_relay(uint8_t const ch)
+{
+    r_app_snapshot_t const * const s       = R_APP_Runtime_GetSnapshot();
+    char const * const             initial = ((NULL != s) && (ch < R_APP_RELAY_COUNT)) ? s->relay_name[ch] : "";
+
+    /* The editor lives on the Settings screen; ui_goto resets its view, so begin editing afterwards. */
+    ui_goto(SCREEN_ID_SETTINGS);
+    ui_nameedit_begin(1U, ch, true, initial);
+    s_set_view = UI_SET_NAMEEDIT;
+    R_UI_Adapter_Refresh();
+}
+
+static void ui_nameedit_activate(uint8_t const idx)
+{
+    switch (idx)
+    {
+        case 0U:
+        {
+            ui_nameedit_cycle(1);
+            break;
+        }
+        case 1U:
+        {
+            ui_nameedit_move_cursor(-1);
+            break;
+        }
+        case 2U:
+        {
+            ui_nameedit_move_cursor(1);
+            break;
+        }
+        case 3U:
+        {
+            uint8_t len = s_name_len;
+
+            while ((len > 0U) && (' ' == s_name_buf[len - 1U]))
+            {
+                len--;
+            }
+            if (0U == len)
+            {
+                R_APP_Runtime_ShowToast("Name empty");
+                break;
+            }
+            s_name_buf[len] = '\0';
+            s_name_len      = len;
+            if (!R_APP_Runtime_StageName(s_name_buf))
+            {
+                R_APP_Runtime_ShowToast("Name invalid");
+                break;
+            }
+            if (0U == s_name_target)
+            {
+                if (R_APP_Runtime_PostCommand(R_APP_CMD_SET_DEVICE_NAME, 0U))
+                {
+                    R_APP_Runtime_ShowToast("Device name saved");
+                }
+            }
+            else if (R_APP_Runtime_PostCommand(R_APP_CMD_SET_RELAY_NAME, (uint32_t) s_name_ch))
+            {
+                R_APP_Runtime_ShowToast("Relay name saved");
+            }
+            ui_nameedit_close();
+
+            return;
+        }
+        default:
+        {
+            break;
+        }
+    }
+
+    R_UI_Adapter_Refresh();
+}
+
+static void ui_devinfo_activate(uint8_t const idx)
+{
+    if (5U == idx)
+    {
+        ui_nameedit_open_device(R_APP_Runtime_GetSnapshot());
+    }
+}
+
+static void ui_refresh_settings_nameedit(r_app_snapshot_t const * s, lv_obj_t * rows[10], lv_obj_t * la[10],
+                                         lv_obj_t * lb[10])
+{
+    static char const * const labels[4] = { "Name", "Cursor -", "Cursor +", "Save" };
+    char     disp[32];
+    uint32_t i;
+
+    (void) s;
+    ui_nameedit_format(disp, sizeof(disp));
+
+    for (i = 0U; i < 10U; i++)
+    {
+        ui_set_hidden(rows[i], (i >= 4U));
+    }
+    for (i = 0U; i < 4U; i++)
+    {
+        ui_settings_row_set(rows[i], la[i], lb[i], (lv_coord_t) (i * 24U), 22, 4, 180, 200, 96);
+        ui_row_select(rows[i], (i == (uint32_t) s_sel));
+        ui_set_text(la[i], labels[i]);
+        ui_set_text_color(la[i], UI_COLOR_WHITE);
+        ui_set_text_color(lb[i], UI_COLOR_WHITE);
+    }
+
+    ui_set_text(lb[0], disp);
+    ui_set_text(lb[1], "<");
+    ui_set_text(lb[2], ">");
+    ui_set_text(lb[3], "OK");
+    ui_set_text_color(lb[3], UI_COLOR_GREEN);
+
+    ui_set_text(objects.settings_ptitle, (0U == s_name_target) ? "DEVICE NAME" : "RELAY NAME");
+    ui_set_text(objects.settings_pbadge, (0U == s_name_target) ? "Device" : "Relay");
+    ui_set_text_color(objects.settings_pbadge, UI_COLOR_GREEN);
+    ui_set_text(objects.settings_soft, UI_GLYPH_LEFT " Back");
+    ui_set_text_color(objects.settings_soft, UI_COLOR_FOOTER);
+    ui_bind_hint(SCREEN_ID_SETTINGS, objects.settings_hint, s, "UP/DN rows, LT/RT char");
+}
+
 static void ui_refresh_settings_datetime(r_app_snapshot_t const * s, lv_obj_t * rows[10], lv_obj_t * la[10],
                                          lv_obj_t * lb[10])
 {
@@ -2818,9 +3217,9 @@ static void ui_refresh_settings_datetime(r_app_snapshot_t const * s, lv_obj_t * 
 static void ui_refresh_settings_devinfo(r_app_snapshot_t const * s, lv_obj_t * rows[10], lv_obj_t * la[10],
                                         lv_obj_t * lb[10])
 {
-    static char const * const labels[5] =
+    static char const * const labels[6] =
     {
-        "Firmware", "Board", "Uptime", "Last Reset", "MCU UID"
+        "Firmware", "Board", "Uptime", "Last Reset", "MCU UID", "Device Name"
     };
     char     up[24];
     char     buff[32];
@@ -2828,12 +3227,12 @@ static void ui_refresh_settings_devinfo(r_app_snapshot_t const * s, lv_obj_t * r
 
     for (i = 0U; i < 10U; i++)
     {
-        ui_set_hidden(rows[i], (i >= 5U));
+        ui_set_hidden(rows[i], (i >= 6U));
     }
-    for (i = 0U; i < 5U; i++)
+    for (i = 0U; i < 6U; i++)
     {
         ui_settings_row_set(rows[i], la[i], lb[i], (lv_coord_t) (i * 24U), 22, 4, 106, 120, 176);
-        ui_row_select(rows[i], false);
+        ui_row_select(rows[i], (5U == i) && (5U == (uint32_t) s_sel));
         ui_set_text(la[i], labels[i]);
         ui_set_text_color(la[i], UI_COLOR_SLATE);
         ui_set_text_color(lb[i], UI_COLOR_WHITE);
@@ -2853,6 +3252,7 @@ static void ui_refresh_settings_devinfo(r_app_snapshot_t const * s, lv_obj_t * r
         (void) snprintf(buff, sizeof(buff), "%s", s->mcu_uid);
     }
     ui_set_text(lb[4], buff);
+    ui_set_text(lb[5], s->device_name);
 
     ui_set_text(objects.settings_ptitle, "DEVICE INFO");
     ui_set_text(objects.settings_pbadge, s->fw_version);
@@ -2954,6 +3354,14 @@ static void ui_refresh_settings(r_app_snapshot_t const * s)
     {
         ui_refresh_settings_display(s, rows, la, lb);
     }
+    else if (UI_SET_WIFI == s_set_view)
+    {
+        ui_refresh_settings_wifi(s, rows, la, lb);
+    }
+    else if (UI_SET_NAMEEDIT == s_set_view)
+    {
+        ui_refresh_settings_nameedit(s, rows, la, lb);
+    }
     else
     {
         ui_refresh_settings_list(s, rows, la, lb);
@@ -2967,6 +3375,17 @@ static void ui_refresh_qr(r_app_snapshot_t const * s)
     uint32_t      secs;
     char          buff[24];
     bool          wifi_up = (NET_CONNECTED == s->wifi_state);
+
+    /* First entry with Wi-Fi not yet started: kick the SoftAP bring-up once per QR entry. */
+    if (wifi_up)
+    {
+        s_qr_kick = false;
+    }
+    else if (!s_qr_kick && (NET_NOT_CONFIGURED == s->wifi_state))
+    {
+        s_qr_kick = true;
+        (void) R_APP_Runtime_PostCommand(R_APP_CMD_WIFI_START_AP, 0U);
+    }
 
     /* Rotate the PIN every 5 minutes (or when the previous deadline elapsed). */
     if ((0U == s_qr_pin) || ((int32_t) (now - s_qr_deadline) >= 0))
@@ -3832,7 +4251,8 @@ static void ui_goto(enum ScreensEnum id)
 
         case SCREEN_ID_AI_ACTIONS:
         {
-            s_sel = 0U;
+            s_sel              = 0U;
+            s_ai_forget_armed  = false;
             break;
         }
 
@@ -3869,7 +4289,8 @@ static void ui_goto(enum ScreensEnum id)
 
         case SCREEN_ID_QR_SCREEN:
         {
-            s_qr_pin = 0U;
+            s_qr_pin  = 0U;
+            s_qr_kick = false;
             break;
         }
 
@@ -4034,6 +4455,30 @@ static void ui_ai_act(uint8_t idx)
         case 3U:
         {
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_AI_TOGGLE_ENABLE, ai);
+            break;
+        }
+        case 4U:
+        {
+            /* Learn the currently visible target under the next free ID (runtime tracks it). */
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_AI_LEARN, 0U);
+            break;
+        }
+        case 5U:
+        {
+            /* Forget is destructive: require a second tap within the confirm window. */
+            uint32_t const now = lv_tick_get();
+
+            if (!s_ai_forget_armed || ((int32_t) (now - s_ai_forget_until) >= 0))
+            {
+                s_ai_forget_armed = true;
+                s_ai_forget_until = now + UI_CONFIRM_TIMEOUT_MS;
+                R_APP_Runtime_ShowToast("Tap again to confirm");
+            }
+            else
+            {
+                s_ai_forget_armed = false;
+                (void) R_APP_Runtime_PostCommand(R_APP_CMD_AI_FORGET, ai);
+            }
             break;
         }
         default:
@@ -4211,6 +4656,12 @@ static void ui_rd_select(void)
             {
                 ui_rd_set_safety(!s->safety_active);
             }
+            break;
+        }
+
+        case 8U:
+        {
+            ui_nameedit_open_relay(s_rd_channel);
             break;
         }
 
@@ -4985,7 +5436,10 @@ static void ui_settings_activate(uint8_t idx)
 
         case 3U:
         {
-            ui_goto(SCREEN_ID_STATUS_NETWORK);
+            s_set_ret  = 3U;
+            s_set_view = UI_SET_WIFI;
+            s_sel      = 0U;
+            R_UI_Adapter_Refresh();
             break;
         }
 
@@ -5131,7 +5585,11 @@ static void ui_do_back(void)
 
         case SCREEN_ID_SETTINGS:
         {
-            if (UI_SET_LIST != s_set_view)
+            if ((UI_SET_NAMEEDIT == s_set_view) && s_name_from_rd)
+            {
+                ui_nameedit_close();
+            }
+            else if (UI_SET_LIST != s_set_view)
             {
                 ui_settings_to_list();
             }
@@ -5245,6 +5703,21 @@ static void ui_do_hint(void)
             {
                 ui_display_activate(s_sel);
             }
+            else if (UI_SET_WIFI == s_set_view)
+            {
+                if (s_sel >= 4U)
+                {
+                    ui_wifi_activate(s_sel);
+                }
+            }
+            else if (UI_SET_NAMEEDIT == s_set_view)
+            {
+                ui_nameedit_activate(s_sel);
+            }
+            else if (UI_SET_DEVINFO == s_set_view)
+            {
+                ui_devinfo_activate(s_sel);
+            }
             else
             {
                 ui_settings_to_list();
@@ -5342,6 +5815,21 @@ static void ui_do_select(void)
             else if (UI_SET_DISPLAY == s_set_view)
             {
                 ui_display_activate(s_sel);
+            }
+            else if (UI_SET_WIFI == s_set_view)
+            {
+                if (s_sel >= 4U)
+                {
+                    ui_wifi_activate(s_sel);
+                }
+            }
+            else if (UI_SET_NAMEEDIT == s_set_view)
+            {
+                ui_nameedit_activate(s_sel);
+            }
+            else if (UI_SET_DEVINFO == s_set_view)
+            {
+                ui_devinfo_activate(s_sel);
             }
             else
             {
@@ -5497,11 +5985,11 @@ static void ui_do_move(ui_dir_t dir)
         {
             if (UI_DIR_UP == dir)
             {
-                s_sel = (uint8_t) ((((uint32_t) s_sel) + 3U) % 4U);
+                s_sel = (uint8_t) ((((uint32_t) s_sel) + 5U) % 6U);
             }
             else if (UI_DIR_DOWN == dir)
             {
-                s_sel = (uint8_t) ((((uint32_t) s_sel) + 1U) % 4U);
+                s_sel = (uint8_t) ((((uint32_t) s_sel) + 1U) % 6U);
             }
             break;
         }
@@ -5705,6 +6193,43 @@ static void ui_do_move(ui_dir_t dir)
                     s_sel = (uint8_t) ((((uint32_t) s_sel) + 1U) % UI_SET_DISPLAY_ROWS);
                 }
             }
+            else if (UI_SET_DEVINFO == s_set_view)
+            {
+                if (UI_DIR_UP == dir)
+                {
+                    s_sel = (uint8_t) ((((uint32_t) s_sel) + 5U) % 6U);
+                }
+                else if (UI_DIR_DOWN == dir)
+                {
+                    s_sel = (uint8_t) ((((uint32_t) s_sel) + 1U) % 6U);
+                }
+            }
+            else if (UI_SET_WIFI == s_set_view)
+            {
+                if (UI_DIR_UP == dir)
+                {
+                    s_sel = (uint8_t) ((((uint32_t) s_sel) + 6U) % 7U);
+                }
+                else if (UI_DIR_DOWN == dir)
+                {
+                    s_sel = (uint8_t) ((((uint32_t) s_sel) + 1U) % 7U);
+                }
+            }
+            else if (UI_SET_NAMEEDIT == s_set_view)
+            {
+                if (UI_DIR_UP == dir)
+                {
+                    s_sel = (uint8_t) ((((uint32_t) s_sel) + 3U) % 4U);
+                }
+                else if (UI_DIR_DOWN == dir)
+                {
+                    s_sel = (uint8_t) ((((uint32_t) s_sel) + 1U) % 4U);
+                }
+                else if (0U == s_sel)
+                {
+                    ui_nameedit_cycle((UI_DIR_RIGHT == dir) ? 1 : -1);
+                }
+            }
             break;
         }
 
@@ -5854,9 +6379,11 @@ static void ui_on_ai_act(lv_event_t * e)
 
     if (idx < 4U)
     {
-        s_sel      = (uint8_t) idx;
+        uint8_t const act = (uint8_t) (ui_ai_actions_top() + idx);
+
+        s_sel      = act;
         s_hw_focus = false;
-        ui_ai_act((uint8_t) idx);
+        ui_ai_act(act);
         R_UI_Adapter_Refresh();
     }
 }
@@ -6111,6 +6638,33 @@ static void ui_on_settings_row(lv_event_t * e)
         {
             s_sel = idx;
             ui_display_activate(idx);
+        }
+    }
+    else if (UI_SET_WIFI == s_set_view)
+    {
+        if (idx < 7U)
+        {
+            s_sel = idx;
+            if (idx >= 4U)
+            {
+                ui_wifi_activate(idx);
+            }
+        }
+    }
+    else if (UI_SET_NAMEEDIT == s_set_view)
+    {
+        if (idx < 4U)
+        {
+            s_sel = idx;
+            ui_nameedit_activate(idx);
+        }
+    }
+    else if (UI_SET_DEVINFO == s_set_view)
+    {
+        if (idx < 6U)
+        {
+            s_sel = idx;
+            ui_devinfo_activate(idx);
         }
     }
     else
@@ -6412,7 +6966,8 @@ static void ui_rd_create(void)
 {
     static char const * const row_labels[UI_RD_ROW_COUNT] =
     {
-        "State", "Mode", "Controlled", "Next action", "Safe state", "Pulse", "Last action", "Safe mode"
+        "State", "Mode", "Controlled", "Next action", "Safe state", "Pulse", "Last action", "Safe mode",
+        "Rename Relay"
     };
     lv_obj_t * box;
     lv_obj_t * btn;
@@ -6461,9 +7016,9 @@ static void ui_rd_create(void)
 
     for (i = 0U; i < UI_RD_ROW_COUNT; i++)
     {
-        lv_coord_t const y = (lv_coord_t) (46U + (i * 20U));
+        lv_coord_t const y = (lv_coord_t) (44U + (i * 18U));
 
-        s_rd_rows[i] = ui_rd_make_box(s_rd_screen, 8, y, 304, 19, UI_COLOR_CARD_BG, UI_COLOR_CARD_BORDER, 1, 5);
+        s_rd_rows[i] = ui_rd_make_box(s_rd_screen, 8, y, 304, 17, UI_COLOR_CARD_BG, UI_COLOR_CARD_BORDER, 1, 5);
         s_rd_la[i]   = ui_rd_make_label(s_rd_rows[i], 8, 3, 92, 13, UI_COLOR_SLATE, &lv_font_montserrat_10,
                                         LV_TEXT_ALIGN_LEFT, row_labels[i]);
         s_rd_lb[i]   = ui_rd_make_label(s_rd_rows[i], 100, 3, 196, 13, UI_COLOR_WHITE, &lv_font_montserrat_10,
@@ -7070,6 +7625,77 @@ static void ui_apply_siemens_theme(void)
     APP_PRINT("[UI] Siemens light theme applied\r\n");
 }
 
+/* One-time overwrite of EEZ-generated static texts (screen titles, row key labels, soft labels and
+ * menu tile captions) with their canonical English strings, so the dictionary + TC font selection in
+ * ui_set_text() applies to them in TW mode. Called once from R_UI_Adapter_Init() after theming.
+ * Deliberately skipped: user-data defaults (program/relay names baked into screens.c) and the
+ * brand title "Smart AI Relay". */
+static void ui_apply_static_labels(void)
+{
+    /* Screen top titles. */
+    ui_set_text(objects.home_title, "Home Overview");
+    ui_set_text(objects.programs_title, "Programs");
+    ui_set_text(objects.program_detail_title, "Programs");
+    ui_set_text(objects.program_actions_title, "Programs");
+    ui_set_text(objects.ai_modules_title, "AI Modules");
+    ui_set_text(objects.ai_detail_title, "AI Modules");
+    ui_set_text(objects.ai_actions_title, "AI Modules");
+    ui_set_text(objects.relay_title, "Relay Control");
+    ui_set_text(objects.relay_schedule_title, "Relay Control");
+    ui_set_text(objects.status_system_title, "System Status");
+    ui_set_text(objects.status_network_title, "System Status");
+    ui_set_text(objects.status_diag_title, "System Status");
+
+    /* Page titles not driven by refresh. */
+    ui_set_text(objects.programs_ptitle, "PROGRAMS");
+    ui_set_text(objects.program_actions_ptitle, "PROGRAM ACTIONS");
+    ui_set_text(objects.ai_modules_ptitle, "AI MODULES");
+    ui_set_text(objects.ai_actions_ptitle, "AI ACTIONS");
+    ui_set_text(objects.relay_ptitle, "RELAY CONTROL");
+    ui_set_text(objects.relay_schedule_ptitle, "WEEKLY SCHEDULE");
+    ui_set_text(objects.status_system_ptitle, "SYSTEM STATUS");
+    ui_set_text(objects.status_network_ptitle, "CONNECTIONS");
+    ui_set_text(objects.qr_screen_ptitle, "SCAN QR CODE");
+
+    /* Row key labels. */
+    ui_set_text(objects.home_k0, "Program");
+    ui_set_text(objects.home_k1, "AI Module");
+    ui_set_text(objects.home_k2, "Active Relays");
+    ui_set_text(objects.home_k3, "Network");
+    ui_set_text(objects.home_k4, "Last Event");
+    ui_set_text(objects.program_detail_k1, "AI Status");
+    ui_set_text(objects.program_detail_k2, "Rules / Relays");
+    ui_set_text(objects.ai_detail_k0, "Hardware / Port");
+    ui_set_text(objects.ai_detail_k2, "Last Result");
+    ui_set_text(objects.relay_schedule_k1, "Slot");
+    ui_set_text(objects.relay_schedule_k2, "Days");
+    ui_set_text(objects.relay_schedule_k3, "ON / OFF");
+    ui_set_text(objects.relay_schedule_k4, "Status");
+    ui_set_text(objects.status_system_k1, "AI Module");
+    ui_set_text(objects.status_system_k2, "Relays / Warnings");
+    ui_set_text(objects.status_system_k3, "Uptime / FW");
+    ui_set_text(objects.status_network_k1, "Local IP");
+    ui_set_text(objects.qr_screen_k0, "Local Web");
+    ui_set_text(objects.qr_screen_k1, "Open on phone");
+    ui_set_text(objects.qr_screen_k2, "PIN expires in");
+
+    /* Soft (back) labels with chevron glyphs. */
+    ui_set_text(objects.program_detail_soft, UI_GLYPH_LEFT "List");
+    ui_set_text(objects.program_actions_soft, UI_GLYPH_LEFT "Details");
+    ui_set_text(objects.ai_detail_soft, UI_GLYPH_LEFT "Modules");
+    ui_set_text(objects.ai_actions_soft, UI_GLYPH_LEFT "Details");
+    ui_set_text(objects.relay_schedule_soft, UI_GLYPH_LEFT "Relays");
+    ui_set_text(objects.status_network_soft, UI_GLYPH_LEFT "System");
+
+    /* Main-menu tile captions. */
+    ui_set_text(objects.m_tile_home_lbl, "Home");
+    ui_set_text(objects.m_tile_program_lbl, "Program");
+    ui_set_text(objects.m_tile_ai_lbl, "AI Module");
+    ui_set_text(objects.m_tile_relay_lbl, "Relays");
+    ui_set_text(objects.m_tile_status_lbl, "Status");
+    ui_set_text(objects.m_tile_user_lbl, "Settings");
+}
+
 /*******************************************************************************************************************//**
  * @brief Binds status bars/inputs, creates the dynamic screens, applies the theme and loads HOME.
  **********************************************************************************************************************/
@@ -7145,6 +7771,7 @@ void R_UI_Adapter_Init(void)
     ui_st_create();
     ui_apply_icon_overlays();
     ui_apply_siemens_theme();
+    ui_apply_static_labels();
 
     /* Complete the initial HOME load instantly (cancel any boot fade started by generated ui_init()). */
     ui_load_eez_screen(SCREEN_ID_HOME);
