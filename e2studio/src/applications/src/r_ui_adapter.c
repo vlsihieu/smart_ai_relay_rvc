@@ -175,6 +175,8 @@ static uint32_t          s_ai_forget_until;   /**< LVGL tick until the AI Forget
 static ui_diag_view_t    s_diag_view;
 static uint8_t           s_diag_page;
 static uint32_t          s_qr_pin;
+static lv_obj_t *        s_qr_widget;      /**< Scannable QR code on the QR screen (created in Adapter_Init). */
+static char              s_qr_content[48]; /**< Last text encoded into s_qr_widget (update only on change). */
 static uint32_t          s_qr_deadline;
 static uint32_t          s_rng_state;
 
@@ -3421,6 +3423,31 @@ static void ui_refresh_qr(r_app_snapshot_t const * s)
 
     (void) snprintf(buff, sizeof(buff), "%02u:%02u", (unsigned int) (secs / 60U), (unsigned int) (secs % 60U));
     ui_set_text(objects.qr_screen_v2, buff);
+
+    /* Scannable QR: join-our-AP credentials before the link is up, the device URL afterwards. */
+    if (NULL != s_qr_widget)
+    {
+        char content[48];
+
+        if (wifi_up && ('\0' != s->ip[0]))
+        {
+            (void) snprintf(content, sizeof(content), "http://%s:%u", s->ip, (unsigned int) R_APP_WIFI_TCP_PORT);
+        }
+        else
+        {
+            (void) snprintf(content,
+                            sizeof(content),
+                            "WIFI:T:WPA;S:%s;P:%s;;",
+                            R_APP_WIFI_AP_SSID,
+                            R_APP_WIFI_AP_PASSWORD);
+        }
+
+        if (0 != strcmp(content, s_qr_content))
+        {
+            (void) lv_qrcode_update(s_qr_widget, content, strlen(content));
+            (void) snprintf(s_qr_content, sizeof(s_qr_content), "%s", content);
+        }
+    }
     ui_set_text_color(objects.qr_screen_v2, (secs <= 30U) ? UI_COLOR_AMBER : UI_COLOR_WHITE);
 
     ui_bind_hint(SCREEN_ID_QR_SCREEN, objects.qr_screen_hint, s, "New PIN " UI_GLYPH_RIGHT);
@@ -7772,6 +7799,14 @@ void R_UI_Adapter_Init(void)
     ui_apply_icon_overlays();
     ui_apply_siemens_theme();
     ui_apply_static_labels();
+
+    /* Scannable QR widget in the free strip below the info card (the EEZ screen has no QR widget). */
+    s_qr_widget = lv_qrcode_create(objects.qr_screen, 68, lv_color_hex(UI_COLOR_WHITE), lv_color_hex(0xFFFFFFU));
+    if (NULL != s_qr_widget)
+    {
+        lv_obj_set_pos(s_qr_widget, 126, 142);
+        lv_obj_clear_flag(s_qr_widget, LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     /* Complete the initial HOME load instantly (cancel any boot fade started by generated ui_init()). */
     ui_load_eez_screen(SCREEN_ID_HOME);
