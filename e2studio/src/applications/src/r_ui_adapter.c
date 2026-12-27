@@ -73,8 +73,8 @@ LV_FONT_DECLARE(lv_font_tc_14);
 #define UI_COLOR_FOOTER_BG      (0xDCE7ECU) /**< Footer bar background (slightly deeper tint than screen). */
 
 /* FontAwesome glyphs used by the EEZ screens: U+F053 (chevron-left) on soft keys, U+F054 (chevron-right) on hints. */
-#define UI_GLYPH_LEFT           "\xEF\x81\x93"
-#define UI_GLYPH_RIGHT          "\xEF\x81\x94"
+#define UI_GLYPH_LEFT           "<"
+#define UI_GLYPH_RIGHT          ">"
 
 #define UI_SCREEN_COUNT         ((uint32_t) _SCREEN_ID_LAST)
 #define UI_QR_PIN_LIFETIME_MS   (300000U)   /**< QR access PIN is regenerated every 5 minutes. */
@@ -2618,7 +2618,7 @@ static void ui_refresh_status_diag(r_app_snapshot_t const * s)
         ui_set_text(objects.status_diag_soft, UI_GLYPH_LEFT " Back");
         ui_set_text_color(objects.status_diag_soft, UI_COLOR_FOOTER);
         ui_bind_hint(SCREEN_ID_STATUS_DIAG, objects.status_diag_hint, s,
-                     (count > 0U) ? ("Next " UI_GLYPH_RIGHT) : ("Back \xE2\x86\x92"));
+                     (count > 0U) ? ("Next " UI_GLYPH_RIGHT) : ("Back >"));
     }
     else
     {

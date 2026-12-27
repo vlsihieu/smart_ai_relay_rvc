@@ -156,7 +156,7 @@ config load; the *configuration* persists in storage schema v3.
   → OFFLINE + error E201 + auto-stop AI-dependent programs; manual reconnect from AI Actions.
 - **Model/algorithm selection**: `ai.algorithm` (`r_husky_algorithm_t` 0..6: Face Recognition,
   Object Tracking, Object Recognition, Line Tracking, Color Recognition, Tag Recognition, Object
-  Classification) starts at `R_APP_AI_DEFAULT_ALGORITHM` (`r_app_config.h`, default 0 = Face
+  Classification) starts at `R_APP_AI_DEFAULT_ALGORITHM` (`r_app_config.h`, default 2 = Object
   Recognition) and is **session state** (not persisted). AI Detail shows the model name; tapping the
   Model row or pressing LEFT/RIGHT posts `R_APP_CMD_AI_SET_ALGORITHM`
   (`R_APP_AI_ALGO_PACK(module, algorithm)`) -> `R_HUSKY_SVC_SetAlgorithm()`; a failed switch rolls

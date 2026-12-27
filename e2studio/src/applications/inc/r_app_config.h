@@ -79,7 +79,7 @@ extern "C" {
  * For product counting on a conveyor, set 2 (object recognition) or 1 (object tracking) here and learn the
  * products as IDs; cumulative count then feeds AI rules with the AI_COUNT target.
  * =================================================================================================================== */
-#define R_APP_AI_DEFAULT_ALGORITHM (0U)
+#define R_APP_AI_DEFAULT_ALGORITHM (2U)  /* Object Recognition: learn the medicine bottle as ID 1 */
 
 /* ===================================================================================================================
  * Per-demo options

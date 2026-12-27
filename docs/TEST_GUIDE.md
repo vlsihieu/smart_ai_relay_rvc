@@ -441,6 +441,13 @@ Có 2 mức:
 - Self-test: Diagnostics > System Check log `[D1][TEST] ... PASS` cho CRC32, GENIE parser, storage validation, state machine, PLC compare/AND, GENIE dispatcher/encoders. Nếu có `FAIL` thì UI báo lỗi tương ứng.
 - Lỗi chung: `[APP] Error E###: ...`.
 
+**Ghi ch? ki?m ch?ng th?c t? (27/12/2026):**
+- **Clock:** crystal ch?nh tr?n schematic l? **24 MHz** (`X322524MOB4SI-24MHz`), kh?ng ph?i 20 MHz. `configuration.xml` + `ra_gen/bsp_clock_cfg.h` ?? s?a: XTAL 24 MHz, PLL1 ?3 ?20 = 160 MHz, PLL2 ?3 ?30 = 240 MHz (USBCLK ?5 = 48 MHz); PCLKB gi? 10 MHz. Tr??c khi s?a, UART ch?y nhanh ~20% (9600 ? ~11520) l?m HuskyLens timeout `status=3 fsp=0x14` d? ??u d?y ??ng. Sau khi s?a log th?c t?: `[APP] HuskyLens connected`.
+- **HuskyLens wiring/config:** CN8 pin1 3.3V ? HuskyLens `+`, pin2 `AI_MODULE_RXD2` (P614/RXD7) ? HuskyLens `T` (TX), pin3 `AI_MODULE_TXD2` (P613/TXD7) ? HuskyLens `R` (RX), pin4 GND ? `-`. Tr?n HuskyLens ch?n Protocol = **UART**, baud **9600 8N1**.
+- **Algorithm default:** `R_APP_AI_DEFAULT_ALGORITHM` = 2 (Object Recognition) cho nh?n di?n l? thu?c; control commands (SetAlgorithm, Learn, Forget, Save/Load model) d?ng timeout 1000 ms.
+- **Hot-plug kh?ng c?n reset:** runtime poll m?i 200 ms v?i timeout service 200 ms; 3 l?n fail li?n ti?p (~1 s) ? OFFLINE + E201 + d?ng ch??ng tr?nh ph? thu?c AI + ??ng service. Khi offline (module ?ang Enabled), runtime t? probe l?i m?i 2 s; c?m l?i camera ? t? CONNECTED, x?a E201, toast `AI connected` (t?i ?a ~2 s). N?t `Reconnect Module` th? c?ng v?n ho?t ??ng.
+- **DS1307 RTC:** v?n b?o `status=4` / E100 tr?n board hi?n t?i do ph?n c?ng c?p 3.3 V; firmware ch?a x? l? ph?n n?y, ch? s?a ph?n c?ng theo `hardware/HARDWARE_SCHEMATIC_REVIEW.md`.
+
 **PASS UI:**
 - Tất cả 18 màn (15 EEZ + 3 động) truy cập được bằng cả touch lẫn phím cứng (ở chế độ BOTH).
 - Không treo, không reset ngoài ý muốn; không có log lỗi lặp lại.

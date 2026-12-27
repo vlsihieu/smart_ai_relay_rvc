@@ -40,4 +40,16 @@ save/load — with an interrupt-fed 256 B RX ring and per-byte timeouts
   not rejected with `FSP_ERR_IN_USE`. All ISR-shared state is `volatile`.
 - **OPEN-008:** timeouts are per-byte, so a disconnected camera can block a
   logical command far longer than the nominal 1000 ms (e.g. knock retries).
-  A total-deadline redesign is documented but not yet implemented.
+  A total-deadline redesign is documented but not yet implemented. The runtime
+  service limits each transaction to 200 ms (`R_HUSKY_SVC_TIMEOUT_MS`) and control
+  commands use 1000 ms (`R_HUSKY_SVC_CONTROL_TIMEOUT_MS`), so unplug detection (~1 s)
+  and offline auto-probes (every 2 s) stay bounded.
+- **Clock note (27/12/2026):** the board crystal is 24 MHz
+  (`X322524MOB4SI-24MHz`); keep XTAL 24 MHz, PLL1 ?3 ?20 = 160 MHz, PLL2 ?3 ?30
+  = 240 MHz (PCLKB 10 MHz). The earlier 20 MHz assumption made UART 20% fast
+  and caused `status=3 fsp=0x14` timeout; fixed, real board logs
+  `[APP] HuskyLens connected`.
+- **Hot-plug note (27/12/2026):** while connected the runtime queries every
+  200 ms; 3 failures ? OFFLINE + E201 and service close. While offline and
+  enabled it silently re-probes every 2 s ? CONNECTED without a reset; manual
+  `Reconnect Module` remains available and now works after runtime disconnects.
