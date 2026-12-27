@@ -14,7 +14,8 @@ Hardware-wide items also live in `../hardware/HARDWARE_BRINGUP_TEST_PLAN.md` (0/
 - [x] Home network row reflects the real connection state
 - [x] Settings gains Wi-Fi configuration: Start SoftAP / Connect (WPS) / Disconnect actions
       (SSID/password entry uses compile-time defaults `R_APP_WIFI_AP_*`; station join via WPS — no keyboard UI)
-- [x] QR screen shows the real IP when Wi-Fi is up (auto-starts SoftAP on first entry)
+- [x] QR screen shows the real IP when Wi-Fi is up (auto-starts SoftAP on first entry) and renders a
+      scannable QR widget (LVGL `lv_qrcode`): Wi-Fi credentials QR before link-up, device URL afterwards
 
 ## 2. AI screens
 
