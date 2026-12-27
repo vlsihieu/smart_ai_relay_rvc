@@ -154,18 +154,58 @@ fsp_err_t R_DISPLAY_SVC_GetDimensions(uint16_t * const p_width, uint16_t * const
     return FSP_SUCCESS;
 }
 
+/* Shared LCD recovery policy: count consecutive failed draws across all service entry points and, past an
+ * exponential backoff (200 << attempts failed draws, capped at 3 shifts), rerun the driver init and restore
+ * the service rotation. Returns true when the panel was reinitialized and the caller should retry once.
+ * A timed-out SPI transfer closes the transport in the driver, which would otherwise leave the panel
+ * black until reboot. */
+static bool r_display_svc_maybe_recover(void)
+{
+    uint32_t const shift = (s_disp_recover_attempts < 3U) ? s_disp_recover_attempts : 3U;
+
+    s_disp_fail_blits++;
+    if (s_disp_fail_blits < (200U << shift))
+    {
+        return false;
+    }
+    s_disp_fail_blits = 0U;
+    s_disp_recover_attempts++;
+
+    if (FSP_SUCCESS != R_ILI9341_Recover())
+    {
+        return false;
+    }
+    s_disp_recover_attempts = 0U;
+    (void) R_ILI9341_SetRotation(R_DISPLAY_SVC_DEFAULT_ROTATION);
+
+    return true;
+}
+
 /*******************************************************************************************************************//**
  * @brief Clears the entire screen to the specified RGB565 color.
  * @req RDISP-CR-026
  **********************************************************************************************************************/
 fsp_err_t R_DISPLAY_SVC_Clear(uint16_t color)
 {
+    fsp_err_t err;
+
     if (!g_r_display_svc_opened)
     {
         return FSP_ERR_NOT_OPEN;
     }
 
-    return R_ILI9341_FillScreen(color);
+    err = R_ILI9341_FillScreen(color);
+    if ((FSP_SUCCESS != err) && r_display_svc_maybe_recover())
+    {
+        err = R_ILI9341_FillScreen(color);
+    }
+    if (FSP_SUCCESS == err)
+    {
+        s_disp_fail_blits       = 0U;
+        s_disp_recover_attempts = 0U;
+    }
+
+    return err;
 }
 
 /*******************************************************************************************************************//**
@@ -174,6 +214,8 @@ fsp_err_t R_DISPLAY_SVC_Clear(uint16_t color)
  **********************************************************************************************************************/
 fsp_err_t R_DISPLAY_SVC_DrawRect(r_display_svc_rect_t const * const p_rect, uint16_t color, bool filled)
 {
+    fsp_err_t err;
+
     if (!g_r_display_svc_opened)
     {
         return FSP_ERR_NOT_OPEN;
@@ -186,14 +228,33 @@ fsp_err_t R_DISPLAY_SVC_DrawRect(r_display_svc_rect_t const * const p_rect, uint
 
     if (filled)
     {
-        return R_ILI9341_DrawRectangle(p_rect->x, p_rect->y, p_rect->width, p_rect->height, color);
+        err = R_ILI9341_DrawRectangle(p_rect->x, p_rect->y, p_rect->width, p_rect->height, color);
+    }
+    else
+    {
+        err = R_GFX_DrawHollowRectCoord(p_rect->x,
+                                        p_rect->y,
+                                        (uint16_t) (p_rect->x + p_rect->width - 1U),
+                                        (uint16_t) (p_rect->y + p_rect->height - 1U),
+                                        color);
     }
 
-    return R_GFX_DrawHollowRectCoord(p_rect->x,
-                                     p_rect->y,
-                                     (uint16_t) (p_rect->x + p_rect->width - 1U),
-                                     (uint16_t) (p_rect->y + p_rect->height - 1U),
-                                     color);
+    if ((FSP_SUCCESS != err) && r_display_svc_maybe_recover())
+    {
+        err = filled ? R_ILI9341_DrawRectangle(p_rect->x, p_rect->y, p_rect->width, p_rect->height, color) :
+                       R_GFX_DrawHollowRectCoord(p_rect->x,
+                                                 p_rect->y,
+                                                 (uint16_t) (p_rect->x + p_rect->width - 1U),
+                                                 (uint16_t) (p_rect->y + p_rect->height - 1U),
+                                                 color);
+    }
+    if (FSP_SUCCESS == err)
+    {
+        s_disp_fail_blits       = 0U;
+        s_disp_recover_attempts = 0U;
+    }
+
+    return err;
 }
 
 /*******************************************************************************************************************//**
@@ -207,12 +268,25 @@ fsp_err_t R_DISPLAY_SVC_DrawText(char const * const p_text,
                                  uint16_t size,
                                  uint16_t bg_color)
 {
+    fsp_err_t err;
+
     if (!g_r_display_svc_opened)
     {
         return FSP_ERR_NOT_OPEN;
     }
 
-    return R_GFX_DrawText(p_text, x, y, color, size, bg_color);
+    err = R_GFX_DrawText(p_text, x, y, color, size, bg_color);
+    if ((FSP_SUCCESS != err) && r_display_svc_maybe_recover())
+    {
+        err = R_GFX_DrawText(p_text, x, y, color, size, bg_color);
+    }
+    if (FSP_SUCCESS == err)
+    {
+        s_disp_fail_blits       = 0U;
+        s_disp_recover_attempts = 0U;
+    }
+
+    return err;
 }
 
 /*******************************************************************************************************************//**
@@ -222,6 +296,8 @@ fsp_err_t R_DISPLAY_SVC_DrawText(char const * const p_text,
 fsp_err_t R_DISPLAY_SVC_DrawRgb565Block(r_display_svc_rect_t const * const p_rect,
                                         uint16_t const * const p_pixels)
 {
+    fsp_err_t err;
+
     if (!g_r_display_svc_opened)
     {
         return FSP_ERR_NOT_OPEN;
@@ -232,7 +308,18 @@ fsp_err_t R_DISPLAY_SVC_DrawRgb565Block(r_display_svc_rect_t const * const p_rec
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
-    return R_GFX_DrawRgb565Block(p_rect->x, p_rect->y, p_rect->width, p_rect->height, p_pixels);
+    err = R_GFX_DrawRgb565Block(p_rect->x, p_rect->y, p_rect->width, p_rect->height, p_pixels);
+    if ((FSP_SUCCESS != err) && r_display_svc_maybe_recover())
+    {
+        err = R_GFX_DrawRgb565Block(p_rect->x, p_rect->y, p_rect->width, p_rect->height, p_pixels);
+    }
+    if (FSP_SUCCESS == err)
+    {
+        s_disp_fail_blits       = 0U;
+        s_disp_recover_attempts = 0U;
+    }
+
+    return err;
 }
 
 /*******************************************************************************************************************//**
@@ -302,29 +389,18 @@ fsp_err_t R_DISPLAY_SVC_BlitRgb565(uint16_t x,
         return FSP_SUCCESS;
     }
 
-    /* Recovery: a timed-out SPI transfer closes the transport in the driver, which would otherwise leave
-     * the panel black until reboot. After a backoff of failed blits (200 << attempts, capped at 3 shifts)
-     * rerun the driver init, restore the service rotation, and re-issue this block once. */
-    s_disp_fail_blits++;
+    /* Recovery via the shared policy (see r_display_svc_maybe_recover): re-issue this block once after a
+     * successful re-init so the current flush chunk is not lost. */
+    if (r_display_svc_maybe_recover())
     {
-        uint32_t const shift = (s_disp_recover_attempts < 3U) ? s_disp_recover_attempts : 3U;
-
-        if (s_disp_fail_blits >= (200U << shift))
+        err = R_ILI9341_SetAddressKeepCs(x, y, (uint16_t) (x + width - 1U), (uint16_t) (y + height - 1U));
+        if (FSP_SUCCESS == err)
+        {
+            err = R_ILI9341_WriteRawStream((uint8_t const *) p_pixels_be, byte_count);
+        }
+        if (FSP_SUCCESS == err)
         {
             s_disp_fail_blits = 0U;
-            s_disp_recover_attempts++;
-
-            if (FSP_SUCCESS == R_ILI9341_Recover())
-            {
-                s_disp_recover_attempts = 0U;
-                (void) R_ILI9341_SetRotation(R_DISPLAY_SVC_DEFAULT_ROTATION);
-
-                err = R_ILI9341_SetAddressKeepCs(x, y, (uint16_t) (x + width - 1U), (uint16_t) (y + height - 1U));
-                if (FSP_SUCCESS == err)
-                {
-                    err = R_ILI9341_WriteRawStream((uint8_t const *) p_pixels_be, byte_count);
-                }
-            }
         }
     }
 
