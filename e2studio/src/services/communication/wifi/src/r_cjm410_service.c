@@ -658,7 +658,7 @@ static int32_t r_cjm410_svc_transport_write(void * p_context,
 
     while (!g_r_cjm410_svc_diag.uart_tx_done)
     {
-        if ((!g_r_cjm410_svc_port.initializing) && (NULL != g_r_cjm410_svc_port.idle_hook))
+        if (NULL != g_r_cjm410_svc_port.idle_hook)
         {
             g_r_cjm410_svc_port.idle_hook();
         }
@@ -726,7 +726,7 @@ static void r_cjm410_svc_transport_delay_ms(void * p_context, uint32_t delay_ms)
 
     for (ms = 0U; ms < delay_ms; ms++)
     {
-        if ((!g_r_cjm410_svc_port.initializing) && (NULL != g_r_cjm410_svc_port.idle_hook))
+        if (NULL != g_r_cjm410_svc_port.idle_hook)
         {
             g_r_cjm410_svc_port.idle_hook();
         }

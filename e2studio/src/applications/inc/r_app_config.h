@@ -104,6 +104,11 @@ extern "C" {
 #define R_DEMO_WIFI_AP_PASSWORD         "1234567890"
 #define R_DEMO_WIFI_TCP_PORT            (5000U)
 
+/* App Wi-Fi (CJM410): default SoftAP credentials offered from Settings > Network / QR screen. */
+#define R_APP_WIFI_AP_SSID              "RA6M5-RELAY"
+#define R_APP_WIFI_AP_PASSWORD          "12345678"
+#define R_APP_WIFI_TCP_PORT             (5000U)
+
 #ifdef __cplusplus
 }
 #endif

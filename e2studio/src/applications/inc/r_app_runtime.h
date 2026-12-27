@@ -86,7 +86,14 @@ typedef enum e_r_app_cmd
     R_APP_CMD_RTC_SET,               /**< arg = 0: write the date/time previously staged with StageDateTime(). */
     R_APP_CMD_SYSTEM_RESTART,        /**< arg = 0: relay safe state + MCU software reset. */
     R_APP_CMD_FACTORY_RESET,         /**< arg = 0: relay safe state + MCU software reset (RAM defaults restored at boot). */
-    R_APP_CMD_SET_LANGUAGE           /**< arg = R_APP_LANG_EN / R_APP_LANG_TW: switch UI language (persisted with Settings). */
+    R_APP_CMD_SET_LANGUAGE,          /**< arg = R_APP_LANG_EN / R_APP_LANG_TW: switch UI language (persisted with Settings). */
+    R_APP_CMD_AI_LEARN,              /**< arg = HuskyLens learn ID 1..255 (0 = next free ID tracked by the runtime). */
+    R_APP_CMD_AI_FORGET,             /**< arg = 0: forget all learned HuskyLens objects in the active algorithm. */
+    R_APP_CMD_WIFI_START_AP,         /**< arg = 0: bring up the CJM410 SoftAP + TCP server (R_APP_WIFI_* defaults). */
+    R_APP_CMD_WIFI_CONNECT_WPS,      /**< arg = 0: connect as a Wi-Fi station via WPS. */
+    R_APP_CMD_WIFI_DISCONNECT,       /**< arg = 0: close the CJM410 service and clear the network snapshot. */
+    R_APP_CMD_SET_DEVICE_NAME,       /**< arg = 0: apply the staged name (StageName) to snapshot device_name. */
+    R_APP_CMD_SET_RELAY_NAME         /**< arg = relay channel 0..7: apply the staged name to that relay_name. */
 } r_app_cmd_t;
 
 /***********************************************************************************************************************
@@ -104,6 +111,8 @@ bool                     R_APP_Runtime_StageDateTime(uint16_t year,
                                                      uint8_t day,
                                                      uint8_t hour,
                                                      uint8_t minute);
+/** Stage a device/relay name for R_APP_CMD_SET_DEVICE_NAME / R_APP_CMD_SET_RELAY_NAME (printable ASCII, trimmed). */
+bool                     R_APP_Runtime_StageName(char const * name);
 /** Select the program shown on Program Details / Program Actions (clamped to the configured programs). */
 bool                     R_APP_Runtime_SelectProgram(uint8_t index);
 /** Select the AI module shown on AI Details / AI Actions (clamped to the configured modules). */

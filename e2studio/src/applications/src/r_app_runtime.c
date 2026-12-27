@@ -34,6 +34,7 @@
 #include "r_btn_service.h"
 #include "r_rtc_service.h"
 #include "r_husky_service.h"
+#include "r_cjm410_service.h"
 #include "r_iopin_service.h"
 
 #include "common_utils.h"
@@ -47,6 +48,10 @@
 #define R_APP_AI_BOOT_DELAY_MS      (600U)  /**< Delay after the first frame before probing the HuskyLens. */
 #define R_APP_AI_POLL_PERIOD_MS     (200U)  /**< HuskyLens query period while connected. */
 #define R_APP_AI_ERR_THRESHOLD      (3U)    /**< Consecutive query failures before the AI module is offline. */
+#define R_APP_WIFI_ACTION_NONE        (0U)  /**< No pending Wi-Fi bring-up action. */
+#define R_APP_WIFI_ACTION_START_AP    (1U)  /**< Pending: start SoftAP + TCP server (blocking, on-demand). */
+#define R_APP_WIFI_ACTION_CONNECT_WPS (2U)  /**< Pending: connect as station via WPS (blocking, on-demand). */
+#define R_APP_WIFI_ACTION_DISCONNECT  (3U)  /**< Pending: close the CJM410 service. */
 
 /***********************************************************************************************************************
  * Typedef definitions
@@ -75,6 +80,13 @@ typedef struct st_r_app_runtime
     uint32_t ui_refresh_ms;      /**< Timestamp of the last UI refresh. */
     uint32_t ai_boot_ms;         /**< Timestamp of the boot probe. */
     uint32_t ai_poll_ms;         /**< Timestamp of the last HuskyLens query. */
+    uint8_t  ai_next_learn_id;   /**< Next HuskyLens learn ID (1..255, wraps to 1). */
+    bool     wifi_ready;         /**< CJM410 service initialized. */
+    bool     wifi_link_up;       /**< SoftAP/station link established. */
+    bool     wifi_transparent;   /**< Module currently in transparent (ATO) mode. */
+    uint32_t wifi_action;        /**< Pending Wi-Fi bring-up action (R_APP_WIFI_ACTION_*). */
+    bool     pending_name_valid; /**< Staged device/relay name waiting for a SET_*_NAME command. */
+    char     staged_name[R_APP_NAME_LEN];
     uint32_t btn_pending;        /**< Button action bits not yet consumed by the UI adapter. */
     uint32_t rtc_error_streak;   /**< Consecutive RTC read failures. */
     uint32_t ai_error_streak;    /**< Consecutive HuskyLens query failures. */
@@ -747,6 +759,303 @@ static bool runtime_ai_query(bool force_fail)
     }
 
     return false;
+}
+
+/***********************************************************************************************************************
+ * Private functions: Wi-Fi (CJM410) bring-up and poll
+ **********************************************************************************************************************/
+
+/* Extracts the first dotted-quad IPv4 token from an AT response into dst (best effort, empty on failure). */
+static void runtime_wifi_parse_ipv4(char const * const resp, char * const dst, size_t const dst_cap)
+{
+    size_t i = 0U;
+
+    if ((NULL == dst) || (0U == dst_cap))
+    {
+        return;
+    }
+    dst[0] = '\0';
+    if (NULL == resp)
+    {
+        return;
+    }
+
+    while ('\0' != resp[i])
+    {
+        if ((resp[i] >= '0') && (resp[i] <= '9'))
+        {
+            size_t const start = i;
+            uint32_t     parts = 0U;
+            bool         ok    = true;
+
+            while (ok && (parts < 4U))
+            {
+                uint32_t value  = 0U;
+                uint32_t digits = 0U;
+
+                while ((resp[i] >= '0') && (resp[i] <= '9'))
+                {
+                    value = (value * 10U) + (uint32_t) (resp[i] - '0');
+                    digits++;
+                    i++;
+                }
+                if ((0U == digits) || (digits > 3U) || (value > 255U))
+                {
+                    ok = false;
+                    break;
+                }
+                parts++;
+                if (parts < 4U)
+                {
+                    if ('.' != resp[i])
+                    {
+                        ok = false;
+                        break;
+                    }
+                    i++;
+                }
+            }
+
+            if (ok && (4U == parts) && ((i - start) < dst_cap))
+            {
+                (void) memcpy(dst, &resp[start], i - start);
+                dst[i - start] = '\0';
+                return;
+            }
+            if ('\0' == resp[i])
+            {
+                break;
+            }
+            i++;
+        }
+        else
+        {
+            i++;
+        }
+    }
+}
+
+/* One-time CJM410 service init. The idle hook services both watchdogs while the module boots and AT
+ * commands wait, so this blocking call is safe to run from the runtime loop (UI freezes briefly). */
+static bool runtime_wifi_ensure_init(void)
+{
+    cjm410_status_t status;
+
+    if (s_rt.wifi_ready)
+    {
+        return true;
+    }
+
+    s_snap.wifi_state = NET_CONNECTING;
+    status            = R_CJM410_SVC_Init(runtime_service_watchdogs_from_wait);
+    if (CJM410_STATUS_OK != status)
+    {
+        APP_PRINT("[APP] Wi-Fi init failed: status=%d\r\n", (int) status);
+        s_snap.wifi_state = NET_DISCONNECTED;
+
+        return false;
+    }
+
+    s_rt.wifi_ready = true;
+
+    return true;
+}
+
+static bool runtime_wifi_probe(void)
+{
+    char            version[64];
+    cjm410_status_t status;
+
+    version[0] = '\0';
+    status     = R_CJM410_SVC_Probe(version, sizeof(version));
+    if (CJM410_STATUS_OK != status)
+    {
+        APP_PRINT("[APP] Wi-Fi probe failed: status=%d\r\n", (int) status);
+
+        return false;
+    }
+
+    APP_PRINT("[APP] Wi-Fi module: %s\r\n", version);
+
+    return true;
+}
+
+/* Starts the default SoftAP + transparent TCP server (R_APP_WIFI_* from r_app_config.h). */
+static void runtime_wifi_start_ap(void)
+{
+    cjm410_status_t status;
+
+    if (!runtime_wifi_ensure_init())
+    {
+        runtime_set_toast("Wi-Fi start failed");
+        return;
+    }
+
+    s_snap.wifi_state = NET_CONNECTING;
+    if (!runtime_wifi_probe())
+    {
+        s_snap.wifi_state = NET_DISCONNECTED;
+        runtime_set_toast("Wi-Fi start failed");
+        return;
+    }
+
+    status = R_CJM410_SVC_StartSoftApTcpServer(R_APP_WIFI_AP_SSID,
+                                               R_APP_WIFI_AP_PASSWORD,
+                                               (uint16_t) R_APP_WIFI_TCP_PORT,
+                                               true);
+    if (CJM410_STATUS_OK != status)
+    {
+        APP_PRINT("[APP] Wi-Fi SoftAP start failed: status=%d\r\n", (int) status);
+        s_snap.wifi_state = NET_DISCONNECTED;
+        runtime_set_toast("Wi-Fi start failed");
+        return;
+    }
+
+    s_rt.wifi_link_up        = true;
+    s_rt.wifi_transparent    = true;
+    s_snap.wifi_state        = NET_CONNECTED;
+    s_snap.wifi_rssi_dbm     = 0;
+    s_snap.webapp_online     = true;
+    runtime_copy_str(s_snap.ip, sizeof(s_snap.ip), "192.168.4.1");
+    runtime_copy_str(s_snap.ssid, sizeof(s_snap.ssid), R_APP_WIFI_AP_SSID);
+    runtime_set_toast("Wi-Fi AP started");
+    APP_PRINT("[APP] Wi-Fi SoftAP '%s' up, TCP %s:%u\r\n",
+              R_APP_WIFI_AP_SSID, s_snap.ip, (unsigned int) R_APP_WIFI_TCP_PORT);
+}
+
+/* Connects as a station via WPS (no SSID/password typing on the device). */
+static void runtime_wifi_connect_wps(void)
+{
+    cjm410_t *      drv;
+    cjm410_status_t status;
+    char            resp[160];
+
+    if (!runtime_wifi_ensure_init())
+    {
+        runtime_set_toast("Wi-Fi connect failed");
+        return;
+    }
+
+    s_snap.wifi_state = NET_CONNECTING;
+    if (!runtime_wifi_probe())
+    {
+        s_snap.wifi_state = NET_DISCONNECTED;
+        runtime_set_toast("Wi-Fi connect failed");
+        return;
+    }
+
+    if (s_rt.wifi_transparent)
+    {
+        (void) R_CJM410_SVC_EnterCommandMode();
+        s_rt.wifi_transparent = false;
+    }
+
+    drv = R_CJM410_SVC_GetDriver();
+    if (NULL == drv)
+    {
+        s_snap.wifi_state = NET_DISCONNECTED;
+        runtime_set_toast("Wi-Fi connect failed");
+        return;
+    }
+
+    status = cjm410_start_wps(drv);
+    if (CJM410_STATUS_OK != status)
+    {
+        APP_PRINT("[APP] Wi-Fi WPS failed: status=%d\r\n", (int) status);
+        s_snap.wifi_state = NET_DISCONNECTED;
+        runtime_set_toast("Wi-Fi connect failed");
+        return;
+    }
+
+    s_rt.wifi_link_up    = true;
+    s_snap.wifi_state    = NET_CONNECTED;
+    s_snap.ssid[0]       = '\0'; /* Station SSID unknown via WPS; shown as "--". */
+    s_snap.wifi_rssi_dbm = 0;
+    s_snap.webapp_online = true;
+
+    resp[0] = '\0';
+    if (CJM410_STATUS_OK == cjm410_get_ip_config(drv, resp, sizeof(resp)))
+    {
+        runtime_wifi_parse_ipv4(resp, s_snap.ip, sizeof(s_snap.ip));
+    }
+
+    runtime_set_toast("Wi-Fi connected");
+    APP_PRINT("[APP] Wi-Fi station connected (ip='%s')\r\n", s_snap.ip);
+}
+
+static void runtime_wifi_disconnect(void)
+{
+    if (s_rt.wifi_ready)
+    {
+        (void) R_CJM410_SVC_Close();
+    }
+
+    s_rt.wifi_ready        = false;
+    s_rt.wifi_link_up      = false;
+    s_rt.wifi_transparent  = false;
+    s_snap.wifi_state      = NET_NOT_CONFIGURED;
+    s_snap.wifi_rssi_dbm   = 0;
+    s_snap.webapp_online   = false;
+    s_snap.ip[0]           = '\0';
+    s_snap.ssid[0]         = '\0';
+    runtime_set_toast("Wi-Fi disconnected");
+}
+
+/* Executes a pending bring-up action, otherwise polls transparent RX (bounded) and feeds usb_connected. */
+static void runtime_wifi_process(void)
+{
+    r_app_genie_status_t gs;
+
+    (void) memset(&gs, 0, sizeof(gs));
+    (void) R_APP_Genie_GetStatus(&gs);
+    s_snap.usb_connected = gs.usb_up;
+
+    if (0U != s_rt.wifi_action)
+    {
+        uint32_t const act = s_rt.wifi_action;
+
+        s_rt.wifi_action = R_APP_WIFI_ACTION_NONE;
+        if (R_APP_WIFI_ACTION_START_AP == act)
+        {
+            runtime_wifi_start_ap();
+        }
+        else if (R_APP_WIFI_ACTION_CONNECT_WPS == act)
+        {
+            runtime_wifi_connect_wps();
+        }
+        else if (R_APP_WIFI_ACTION_DISCONNECT == act)
+        {
+            runtime_wifi_disconnect();
+        }
+
+        return;
+    }
+
+    if (s_rt.wifi_ready && s_rt.wifi_transparent)
+    {
+        static r_cjm410_svc_line_t line;
+        uint32_t                  guard = 0U;
+
+        while (guard++ < 4U)
+        {
+            bool ready = false;
+
+            if (CJM410_STATUS_OK != R_CJM410_SVC_PollLine(&ready, &line))
+            {
+                break;
+            }
+            if (!ready)
+            {
+                break;
+            }
+
+            APP_PRINT("[APP] Wi-Fi RX: %s\r\n", line.text);
+            if (0 == strcmp(line.text, "PING"))
+            {
+                (void) R_CJM410_SVC_SendTransparentLine("PONG", 500U);
+            }
+        }
+    }
 }
 
 /***********************************************************************************************************************
@@ -1685,6 +1994,87 @@ static void runtime_drain_commands(void)
                 break;
             }
 
+            case R_APP_CMD_AI_LEARN:
+            {
+                uint32_t const id = (0U != item.arg) ? item.arg : (uint32_t) s_rt.ai_next_learn_id;
+
+                if (!s_rt.ai_ready || (0U == id) || (id > 255U))
+                {
+                    runtime_set_toast("AI not connected");
+                }
+                else if (R_HUSKY_STATUS_OK == R_HUSKY_SVC_Learn((uint16_t) id))
+                {
+                    s_rt.ai_next_learn_id = (uint8_t) ((id >= 255U) ? 1U : (id + 1U));
+                    runtime_set_toast("Object learned");
+                    APP_PRINT("[APP] HuskyLens object learned as ID %u\r\n", (unsigned int) id);
+                }
+                else
+                {
+                    runtime_set_toast("Learn failed");
+                }
+                break;
+            }
+
+            case R_APP_CMD_AI_FORGET:
+            {
+                if (!s_rt.ai_ready)
+                {
+                    runtime_set_toast("AI not connected");
+                }
+                else if (R_HUSKY_STATUS_OK == R_HUSKY_SVC_Forget())
+                {
+                    s_rt.ai_next_learn_id = 1U;
+                    runtime_set_toast("Learned objects cleared");
+                }
+                else
+                {
+                    runtime_set_toast("Forget failed");
+                }
+                break;
+            }
+
+            case R_APP_CMD_WIFI_START_AP:
+            {
+                s_rt.wifi_action = R_APP_WIFI_ACTION_START_AP;
+                break;
+            }
+
+            case R_APP_CMD_WIFI_CONNECT_WPS:
+            {
+                s_rt.wifi_action = R_APP_WIFI_ACTION_CONNECT_WPS;
+                break;
+            }
+
+            case R_APP_CMD_WIFI_DISCONNECT:
+            {
+                s_rt.wifi_action = R_APP_WIFI_ACTION_DISCONNECT;
+                break;
+            }
+
+            case R_APP_CMD_SET_DEVICE_NAME:
+            {
+                if (s_rt.pending_name_valid)
+                {
+                    runtime_copy_str(s_snap.device_name, sizeof(s_snap.device_name), s_rt.staged_name);
+                    s_snap.dirty_settings   = true;
+                    s_rt.pending_name_valid = false;
+                }
+                break;
+            }
+
+            case R_APP_CMD_SET_RELAY_NAME:
+            {
+                uint8_t const ch = (uint8_t) item.arg;
+
+                if (s_rt.pending_name_valid && (ch < R_APP_RELAY_COUNT))
+                {
+                    runtime_copy_str(s_snap.relay_name[ch], sizeof(s_snap.relay_name[ch]), s_rt.staged_name);
+                    s_snap.dirty_settings   = true;
+                    s_rt.pending_name_valid = false;
+                }
+                break;
+            }
+
             default:
             {
                 APP_PRINT("[APP] Unknown command %u\r\n", (unsigned int) item.cmd);
@@ -1877,6 +2267,7 @@ bool R_APP_Runtime_Init(void)
 
     s_rt.initialized   = true;
     s_rt.ai_boot_ms    = R_APP_AI_BOOT_DELAY_MS;
+    s_rt.ai_next_learn_id = 1U;
     s_rt.ai_poll_ms    = 0U;
     s_rt.ui_refresh_ms = 0U;
     s_rt.loop_tick_ms  = lvgl_port_get_tick_ms();
@@ -2013,6 +2404,9 @@ void R_APP_Runtime_Loop5ms(void)
             }
         }
     }
+
+    /* Wi-Fi: execute a pending on-demand bring-up action, otherwise poll transparent RX (bounded). */
+    runtime_wifi_process();
 
     /* RTC once per second. */
     if (s_rt.rtc_ready && ((s_rt.now_ms - s_rt.rtc_poll_ms) >= R_APP_RUNTIME_RTC_PERIOD_MS))
@@ -2152,6 +2546,46 @@ bool R_APP_Runtime_StageDateTime(uint16_t year, uint8_t month, uint8_t day, uint
     s_rt.dt_hour          = hour;
     s_rt.dt_minute        = minute;
     s_rt.pending_dt_valid = true;
+    return true;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Stages a device/relay name for the next SET_DEVICE_NAME / SET_RELAY_NAME command.
+ **********************************************************************************************************************/
+
+bool R_APP_Runtime_StageName(char const * name)
+{
+    size_t len;
+    size_t i;
+
+    if (NULL == name)
+    {
+        return false;
+    }
+
+    len = strlen(name);
+    while ((len > 0U) && (' ' == name[len - 1U]))
+    {
+        len--;
+    }
+    if ((0U == len) || (len >= R_APP_NAME_LEN))
+    {
+        return false;
+    }
+    for (i = 0U; i < len; i++)
+    {
+        uint8_t const c = (uint8_t) name[i];
+
+        if ((c < 32U) || (c > 126U))
+        {
+            return false;
+        }
+    }
+
+    (void) memcpy(s_rt.staged_name, name, len);
+    s_rt.staged_name[len]   = '\0';
+    s_rt.pending_name_valid = true;
+
     return true;
 }
 
