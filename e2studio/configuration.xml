@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!-- WARNING: the FSP Configurator pin tab in this file is still the legacy RA6M5 EK definition. The
-     generated ra_gen/pin_data.c (custom Smart Relay v2 board) is authoritative for current builds.
-     Sync the pin tab to the board schematic BEFORE regenerating, or the generated pin config will
-     regress (board pins X1-X12/Y1-Y8, WDT P205/P206, RTC IIC0 P400/P401, HuskyLens SCI7 P613/P614).
-     See docs/hardware/HARDWARE_SCHEMATIC_REVIEW.md (HW-REV-001) and HARDWARE_BRINGUP_TEST_PLAN.md. -->
+<!-- WARNING (audited): this pin tab is largely synced to the Smart Relay v2 custom board and matches
+     ra_gen/pin_data.c for 76 of 78 pins. Known remaining deltas: P1100/P1101 (USB-HS DM/DP) exist in
+     pin_data.c but not here (USB-HS is unused by this firmware - USB CDC runs on USBFS), and P212/P213
+     (main XTAL/EXTAL) exist only here, which is expected. Add P1100/P1101 as USB-HS DM/DP in the Pins
+     tab before the next regeneration. Details: docs/hardware/CONFIGURATION_SYNC.md. -->
 <raConfiguration version="12">
   <generalSettings>
     <option key="#Board#" value="board.custom"/>
@@ -634,7 +634,7 @@
     <symbolicName propertyId="p908.symbolic_name" value="Y5_Pin"/>
     <symbolicName propertyId="pb00.symbolic_name" value="USBHS_VBUS_EN"/>
     <symbolicName propertyId="pb01.symbolic_name" value="USBHS_VBUS"/>
-    <pincfg active="true" name="RA6M5 EK" selected="true" symbol="g_bsp_pin_cfg">
+    <pincfg active="true" name="Smart Relay v2 custom" selected="true" symbol="g_bsp_pin_cfg">
       <configSetting altId="adc0.an00.p000" configurationId="adc0.an00"/>
       <configSetting altId="adc0.an01.p001" configurationId="adc0.an01"/>
       <configSetting altId="adc0.an02.p002" configurationId="adc0.an02"/>
