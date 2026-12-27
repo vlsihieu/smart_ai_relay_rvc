@@ -61,7 +61,8 @@ Each group passes only with evidence noted (log snippet / photo / measurement):
    boots with the previous valid slot; factory reset returns defaults; touch calibration survives.
 6. **AI:** HuskyLens connected: query loop updates last-result/count; Learn a new object ID,
    Forget clears it; disconnect cable → AI offline + AI programs stopped; reconnect restores.
-7. **Wi-Fi/Web:** Settings → Start SoftAP; phone joins `RA6M5-RELAY`, TCP `PING`→`PONG`;
+7. **Wi-Fi/Web:** Settings → Start SoftAP; phone joins `RA6M5-RELAY`, TCP `PING`→`PONG`, browser
+   `GET /` returns the firmware-served status page and `/relay?ch=N&on=M` toggles the relay;
    QR screen shows the real IP/page; WPS station join; Disconnect returns to NOT CONFIGURED.
 8. **GENIE:** PC-LINK frames over RS485 and USB return valid responses; corrupt frame is dropped.
 9. **Soak:** 8 h powered run with UI navigation and relay cycling; no reset (log `[APP] Reset reason`

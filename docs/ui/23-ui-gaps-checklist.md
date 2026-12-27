@@ -15,7 +15,9 @@ Hardware-wide items also live in `../hardware/HARDWARE_BRINGUP_TEST_PLAN.md` (0/
 - [x] Settings gains Wi-Fi configuration: Start SoftAP / Connect (WPS) / Disconnect actions
       (SSID/password entry uses compile-time defaults `R_APP_WIFI_AP_*`; station join via WPS — no keyboard UI)
 - [x] QR screen shows the real IP when Wi-Fi is up (auto-starts SoftAP on first entry) and renders a
-      scannable QR widget (LVGL `lv_qrcode`): Wi-Fi credentials QR before link-up, device URL afterwards
+      scannable QR widget (LVGL `lv_qrcode`): Wi-Fi credentials QR before link-up, device URL afterwards.
+      The URL is served by the firmware itself: a minimal HTTP page over the transparent TCP channel
+      (`GET /` → status + relay toggles, `GET /relay?ch=N&on=M` posts a relay command)
 
 ## 2. AI screens
 
