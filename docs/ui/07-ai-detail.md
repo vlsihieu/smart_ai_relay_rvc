@@ -23,7 +23,7 @@ sees the product counter.
 ## AI models (HuskyLens algorithms)
 The **algorithm runs inside the HuskyLens firmware**; the RA6M5 only selects it and queries results.
 `r_ai_info_t.algorithm` holds the active model (session state, reset at boot to
-`R_APP_AI_DEFAULT_ALGORITHM` in `r_app_config.h` - default `0` = Face Recognition). Seven values match
+`R_APP_AI_DEFAULT_ALGORITHM` in `r_app_config.h` - default `2` = Object Recognition). Seven values match
 `r_husky_algorithm_t`:
 
 | Value | Model | Typical use |

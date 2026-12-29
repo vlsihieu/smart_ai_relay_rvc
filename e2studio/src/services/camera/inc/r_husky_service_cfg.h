@@ -36,11 +36,19 @@ extern "C" {
 #define R_HUSKY_SVC_UART_INSTANCE         (g_uart_husky)
 #endif
 
-/** [RHUSKY-CR-023] Blocking UART transaction timeout in milliseconds (0U uses R_HUSKY_DEFAULT_TIMEOUT_MS). */
-#define R_HUSKY_SVC_TIMEOUT_MS            (R_HUSKY_DEFAULT_TIMEOUT_MS)
+/** [RHUSKY-CR-023] Blocking UART transaction timeout in milliseconds (0U uses R_HUSKY_DEFAULT_TIMEOUT_MS).
+ *  200 ms is >6x the longest 9600 8N1 command/response frame, keeps unplug detection fast and bounds
+ *  the main-loop stall of automatic reconnect probes while the camera is absent. */
+#define R_HUSKY_SVC_TIMEOUT_MS            (200U)
 
-/** [RHUSKY-CR-023] Default AI algorithm selected during R_HUSKY_SVC_Init(). */
-#define R_HUSKY_SVC_DEFAULT_ALGORITHM     (R_HUSKY_ALGO_FACE_RECOGNITION)
+/** [RHUSKY-CR-023] Longer timeout for control commands that make the camera reload a model
+ *  (SetAlgorithm, Learn, Forget, Save/Load model, custom name). The HuskyLens ACK can take
+ *  several hundred ms, so a 200 ms timeout makes algorithm switching fail with TIMEOUT. */
+#define R_HUSKY_SVC_CONTROL_TIMEOUT_MS    (1000U)
+
+/** [RHUSKY-CR-023] Default AI algorithm selected during R_HUSKY_SVC_Init().
+ *  Object Recognition (2): learn the medicine bottle as ID 1 for AI Relay Rules. */
+#define R_HUSKY_SVC_DEFAULT_ALGORITHM     (R_HUSKY_ALGO_OBJECT_RECOGNITION)
 
 /** [RHUSKY-CR-023] Default query filter used by standalone diagnostics. */
 #define R_HUSKY_SVC_DEFAULT_QUERY_MODE    (R_HUSKY_SVC_QUERY_ALL)

@@ -79,7 +79,16 @@ extern "C" {
  * For product counting on a conveyor, set 2 (object recognition) or 1 (object tracking) here and learn the
  * products as IDs; cumulative count then feeds AI rules with the AI_COUNT target.
  * =================================================================================================================== */
-#define R_APP_AI_DEFAULT_ALGORITHM (0U)
+#define R_APP_AI_DEFAULT_ALGORITHM (2U)  /* Object Recognition: learn the medicine bottle as ID 1 */
+
+/* ===================================================================================================================
+ * RTOS selection
+ *  0 = bare-metal cooperative 5 ms loop (default, current behavior)
+ *  1 = FreeRTOS tasks (requires FreeRTOS kernel + RA6M5 port to be present/enabled in the project)
+ * =================================================================================================================== */
+#ifndef R_APP_USE_FREERTOS
+#define R_APP_USE_FREERTOS         (1)
+#endif
 
 /* ===================================================================================================================
  * Per-demo options

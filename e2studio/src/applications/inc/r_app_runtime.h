@@ -94,6 +94,10 @@ typedef enum e_r_app_cmd
 
 bool                     R_APP_Runtime_Init(void);
 void                     R_APP_Runtime_Loop5ms(void);
+void                     R_APP_Runtime_StepCore(uint32_t elapsed_ms);
+void                     R_APP_Runtime_StepAi(void);
+void                     R_APP_Runtime_Lock(void);
+void                     R_APP_Runtime_Unlock(void);
 bool                     R_APP_Runtime_PostCommand(r_app_cmd_t cmd, uint32_t arg);
 r_app_snapshot_t const * R_APP_Runtime_GetSnapshot(void);
 uint32_t                 R_APP_Runtime_ConsumeButtonActions(void);

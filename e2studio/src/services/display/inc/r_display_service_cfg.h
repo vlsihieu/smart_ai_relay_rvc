@@ -19,7 +19,7 @@ extern "C" {
 #define R_DISPLAY_SVC_PANEL_HEIGHT           (R_ILI9341_SCREEN_HEIGHT)
 
 /** [RDISP-CR-023] Default panel orientation configured at R_DISPLAY_SVC_Init(). */
-#define R_DISPLAY_SVC_DEFAULT_ROTATION       (R_ILI9341_ROT_HORIZONTAL_1)
+#define R_DISPLAY_SVC_DEFAULT_ROTATION       (R_ILI9341_ROT_HORIZONTAL_2)
 
 /** [RDISP-CR-023] Default background clear color at startup. */
 #define R_DISPLAY_SVC_DEFAULT_BG_COLOR       (R_ILI9341_COLOR_BLACK)

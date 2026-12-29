@@ -24,6 +24,11 @@
 #include "r_display_service.h"
 #include "r_wdt_ext.h"
 
+#if (R_APP_USE_FREERTOS == 1)
+#include "FreeRTOS.h"
+#include "task.h"
+#endif
+
 /* LVGL/EEZ headers are third-party; keep this strict project's warning set applicable to our own code only. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
@@ -66,7 +71,16 @@ static lv_indev_drv_t     g_lvgl_indev_drv;
 static uint32_t           g_lvgl_touch_last_tick;
 static bool               g_lvgl_systick_ok;
 
-#if (APP_DEMO_SELECT == APP_DEMO_APP) || (APP_DEMO_SELECT == APP_DEMO_UI)
+#if (R_APP_USE_FREERTOS == 1)
+/*******************************************************************************************************************//**
+ * @brief FreeRTOS 1 kHz tick hook: feeds the LVGL tick + external WDT tick (replaces bare-metal SysTick_Handler).
+ **********************************************************************************************************************/
+void vApplicationTickHook(void)
+{
+    lv_tick_inc(1U);
+    R_WDT_EXT_TickIsr();
+}
+#elif (APP_DEMO_SELECT == APP_DEMO_APP) || (APP_DEMO_SELECT == APP_DEMO_UI)
 void SysTick_Handler(void);
 
 /*******************************************************************************************************************//**
@@ -305,7 +319,10 @@ void lvgl_port_init(void)
     ui_init();
 
     /* Real 1 ms LVGL tick from SysTick; keeps animations/input hardware-timed even while flush blocks. */
-#if (APP_DEMO_SELECT == APP_DEMO_APP) || (APP_DEMO_SELECT == APP_DEMO_UI)
+#if (R_APP_USE_FREERTOS == 1)
+    /* LVGL tick is driven by the FreeRTOS tick hook once the scheduler starts; the port owns SysTick. */
+    g_lvgl_systick_ok = true;
+#elif (APP_DEMO_SELECT == APP_DEMO_APP) || (APP_DEMO_SELECT == APP_DEMO_UI)
     if (0U != SystemCoreClock)
     {
         g_lvgl_systick_ok = (0U == SysTick_Config(SystemCoreClock / 1000U));
@@ -335,6 +352,17 @@ void lvgl_port_delay_ms(uint32_t ms)
     {
         return;
     }
+
+#if (R_APP_USE_FREERTOS == 1)
+    if (taskSCHEDULER_NOT_STARTED == xTaskGetSchedulerState())
+    {
+        R_BSP_SoftwareDelay(ms, BSP_DELAY_UNITS_MILLISECONDS);
+        return;
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(ms));
+    return;
+#endif
 
     if (!g_lvgl_systick_ok)
     {

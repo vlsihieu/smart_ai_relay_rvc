@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include "r_demo.h"
 #include "r_app_runtime.h"
+#include "r_app_rtos.h"
 #include "r_app_config.h"
 #include "r_ili9341.h"
 #include "lvgl_port.h"
@@ -52,7 +53,6 @@ void R_DEMO_App_Run(void)
         demo_app_halt();
     }
 
-    APP_PRINT("[APP] Smart AI Relay application running: 5 ms cooperative loop\r\n");
     APP_PRINT("[APP] TFT panel: %s (%ux%u, R_LCD_PANEL_SELECT=%u, detected ctrl=%u)\r\n",
               demo_app_panel_name(R_ILI9341_GetController()),
               (unsigned int) R_ILI9341_GetWidth(),
@@ -60,9 +60,17 @@ void R_DEMO_App_Run(void)
               (unsigned int) R_LCD_PANEL_SELECT,
               (unsigned int) R_ILI9341_GetController());
 
+#if (R_APP_USE_FREERTOS == 1)
+    APP_PRINT("[APP] Smart AI Relay application running: FreeRTOS (GUI+AI tasks)\r\n");
+    R_APP_RTOS_Start();
+    /* R_APP_RTOS_Start() does not return when scheduler starts. */
+    demo_app_halt();
+#else
+    APP_PRINT("[APP] Smart AI Relay application running: 5 ms cooperative loop\r\n");
     for (;;)
     {
         R_APP_Runtime_Loop5ms();
         lvgl_port_delay_ms(R_APP_RUNTIME_STEP_MS);
     }
+#endif
 }

@@ -39,7 +39,10 @@ and per-byte timeouts.
 | `R_HUSKY_PROTOCOL_ADDRESS` | `0x11` | SEN0305 device address byte in every frame |
 | `R_HUSKY_MAX_PAYLOAD_SIZE` | 128 B | Hard cap; oversized frames are rejected |
 | `R_HUSKY_UART_RX_RING_SIZE` | 256 B | ISR-fed RX ring |
-| `R_HUSKY_DEFAULT_TIMEOUT_MS` | 1000 ms | Default per-byte/per-command timeout |
+| `R_HUSKY_DEFAULT_TIMEOUT_MS` | 1000 ms | Default per-byte/per-command timeout (driver standalone) |
+| `R_HUSKY_SVC_TIMEOUT_MS` | 200 ms | Service timeout used by the runtime (fast unplug detection, bounded auto-reconnect probe) |
+| `R_HUSKY_SVC_CONTROL_TIMEOUT_MS` | 1000 ms | Service timeout for model-reloading control commands (SetAlgorithm, Learn, Forget, Save/Load model) |
+| `R_HUSKY_SVC_DEFAULT_ALGORITHM` | `R_HUSKY_ALGO_OBJECT_RECOGNITION` | Default AI algorithm selected during service init |
 | `R_HUSKY_KNOCK_RETRY_COUNT` | 5 | Connection-knock retries in `Ping` |
 
 Frame format: `0x55 0xAA 0x11 LEN CMD DATA… CHECKSUM` (8-bit sum of all preceding bytes).
@@ -111,7 +114,8 @@ r_husky_status_t R_HUSKY_SVC_IsPro(bool * p_is_pro);
 
 Packet protocol over UART (0x55 0xAA header, command, length, data, checksum): the service sends a
 query and assembles the response frame with per-byte timeouts. The runtime owns the cadence (boot
-probe at 600 ms, then `QUERY_ALL` every 200 ms) and folds BLOCK results into the snapshot
+probe at 600 ms, `QUERY_ALL` every 200 ms while connected, silent re-probe every 2 s while offline
+so hot-plug connect/disconnect updates the UI without reset) and folds BLOCK results into the snapshot
 (`detect_count`, `detect_id_count[256]`, `last_result`) — the driver/service know nothing about
 rules; all interpretation lives in the engine (module 11). Failure handling is streak-based
 (3 failed queries → OFFLINE/E201), and "Test Recognition" is query-only by construction.
@@ -119,5 +123,14 @@ rules; all interpretation lives in the engine (module 11). Failure handling is s
 ## 9. Known issues
 
 - **OPEN-008:** timeouts are per-byte, so a disconnected camera can block a logical command far longer than
-  the nominal 1000 ms (e.g. knock retries). A total-deadline redesign is documented but not yet implemented.
+  the nominal 1000 ms (e.g. knock retries). A total-deadline redesign is documented but not yet implemented;
+  the runtime service bounds each transaction to 200 ms (`R_HUSKY_SVC_TIMEOUT_MS`) and control commands use
+  1000 ms (`R_HUSKY_SVC_CONTROL_TIMEOUT_MS`).
+- **Real-board notes (27/12/2026):** schematic crystal is 24 MHz (`X322524MOB4SI-24MHz`), so clock config
+  must be XTAL 24 MHz / PLL1 ?3 ?20 = 160 MHz / PLL2 ?3 ?30 = 240 MHz; the old 20 MHz assumption made UART
+  20% fast and caused `[APP] HuskyLens init failed: status=3 fsp=0x14`. After the clock fix + UART wiring
+  (CN8 pin2 RXD7 ? camera T, pin3 TXD7 ? camera R, UART 9600 8N1), RTT logs `[APP] HuskyLens connected`.
+  Runtime now auto-detects unplug (~1 s, 3 failed 200 ms polls ? OFFLINE/E201) and auto-reconnects while
+  offline (silent probe every 2 s ? CONNECTED, E201 cleared) without a board reset. Default algorithm is
+  Object Recognition (2) for medicine-bottle recognition with AI Relay Rules.
 - Bench checks: **TEST-HW-006** (knock, algorithm switch, learn, save/load model to SD).

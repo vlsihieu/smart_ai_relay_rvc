@@ -495,40 +495,6 @@ void g_spi_master_rx_transfer_callback (dmac_callback_args_t * p_args)
 #endif
 #undef RA_NOT_DEFINED
 
-/* D2-DTC-001 (hand-wired equivalent of the FSP-generated DTC stack; re-apply after Configurator regenerate):
- * SPI0 TX DTC. r_spi_transfer_config() overwrites transfer_settings_word + p_dest at R_SPI_Open time and
- * reconfigures src/length on every write, so the initial settings word/src/dest stay zeroed here.
- * Activation source is the SPI0 TXI IRQ number (VECTOR_NUMBER_SPI0_TXI), NOT the ELC event number.
- * RX intentionally stays NULL: the RXI ISR counts bytes and the TEI ISR completes the transfer. */
-dtc_instance_ctrl_t g_transfer_tx_ctrl;
-
-transfer_info_t g_transfer_tx_info DTC_TRANSFER_INFO_ALIGNMENT =
-{
-    .transfer_settings_word = 0U,
-    .p_src                  = NULL,
-    .p_dest                 = NULL,
-    .num_blocks             = 0U,
-    .length                 = 0U,
-};
-
-const dtc_extended_cfg_t g_transfer_tx_ext_cfg =
-{
-    .activation_source = VECTOR_NUMBER_SPI0_TXI,
-};
-
-const transfer_cfg_t g_transfer_tx_cfg =
-{
-    .p_info   = &g_transfer_tx_info,
-    .p_extend = &g_transfer_tx_ext_cfg,
-};
-
-const transfer_instance_t g_transfer_tx =
-{
-    .p_ctrl = &g_transfer_tx_ctrl,
-    .p_cfg  = &g_transfer_tx_cfg,
-    .p_api  = &g_transfer_on_dtc,
-};
-
 spi_instance_ctrl_t g_spi_master_ctrl;
 
 /** SPI extended configuration for SPI HAL driver */

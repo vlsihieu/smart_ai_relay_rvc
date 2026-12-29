@@ -22,6 +22,8 @@
  * Private function declarations
  **********************************************************************************************************************/
 static void r_husky_svc_fill_snapshot(r_husky_status_t status, r_husky_svc_snapshot_t * const p_snapshot);
+static void r_husky_svc_control_timeout_enter(uint32_t * const p_saved_timeout_ms);
+static void r_husky_svc_control_timeout_leave(uint32_t saved_timeout_ms);
 
 /***********************************************************************************************************************
  * Private global variables
@@ -90,8 +92,14 @@ r_husky_status_t R_HUSKY_SVC_Init(void)
         return status;
     }
 
-    /* [RHUSKY-CR-025] Step 3: Select default startup AI algorithm. */
-    status = R_HUSKY_SetAlgorithm(&g_r_husky_svc_driver, R_HUSKY_SVC_DEFAULT_ALGORITHM);
+    /* [RHUSKY-CR-025] Step 3: Select default startup AI algorithm. Algorithm reload can take >200 ms. */
+    {
+        uint32_t saved_timeout_ms;
+
+        r_husky_svc_control_timeout_enter(&saved_timeout_ms);
+        status = R_HUSKY_SetAlgorithm(&g_r_husky_svc_driver, R_HUSKY_SVC_DEFAULT_ALGORITHM);
+        r_husky_svc_control_timeout_leave(saved_timeout_ms);
+    }
 
     if (R_HUSKY_STATUS_OK != status)
     {
@@ -269,13 +277,16 @@ r_husky_status_t R_HUSKY_SVC_UpdateById(r_husky_svc_query_mode_t mode,
 r_husky_status_t R_HUSKY_SVC_SetAlgorithm(r_husky_algorithm_t algorithm)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_SetAlgorithm(&g_r_husky_svc_driver, algorithm);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     if (R_HUSKY_STATUS_OK == status)
@@ -293,13 +304,16 @@ r_husky_status_t R_HUSKY_SVC_SetAlgorithm(r_husky_algorithm_t algorithm)
 r_husky_status_t R_HUSKY_SVC_Learn(uint16_t id)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_Learn(&g_r_husky_svc_driver, id);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -312,13 +326,16 @@ r_husky_status_t R_HUSKY_SVC_Learn(uint16_t id)
 r_husky_status_t R_HUSKY_SVC_Forget(void)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_Forget(&g_r_husky_svc_driver);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -331,13 +348,16 @@ r_husky_status_t R_HUSKY_SVC_Forget(void)
 r_husky_status_t R_HUSKY_SVC_SetCustomName(uint8_t id, char const * const p_name)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_SetCustomName(&g_r_husky_svc_driver, id, p_name);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -350,13 +370,16 @@ r_husky_status_t R_HUSKY_SVC_SetCustomName(uint8_t id, char const * const p_name
 r_husky_status_t R_HUSKY_SVC_SavePhoto(void)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_SavePhoto(&g_r_husky_svc_driver);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -369,13 +392,16 @@ r_husky_status_t R_HUSKY_SVC_SavePhoto(void)
 r_husky_status_t R_HUSKY_SVC_SaveScreenshot(void)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_SaveScreenshot(&g_r_husky_svc_driver);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -388,13 +414,16 @@ r_husky_status_t R_HUSKY_SVC_SaveScreenshot(void)
 r_husky_status_t R_HUSKY_SVC_SaveModel(uint16_t file_number)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_SaveModel(&g_r_husky_svc_driver, file_number);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -407,13 +436,16 @@ r_husky_status_t R_HUSKY_SVC_SaveModel(uint16_t file_number)
 r_husky_status_t R_HUSKY_SVC_LoadModel(uint16_t file_number)
 {
     r_husky_status_t status;
+    uint32_t         saved_timeout_ms;
 
     if (!g_r_husky_svc_opened)
     {
         return R_HUSKY_STATUS_NOT_INITIALIZED;
     }
 
+    r_husky_svc_control_timeout_enter(&saved_timeout_ms);
     status                 = R_HUSKY_LoadModel(&g_r_husky_svc_driver, file_number);
+    r_husky_svc_control_timeout_leave(saved_timeout_ms);
     g_r_husky_svc_last_fsp = R_HUSKY_GetLastFspError(&g_r_husky_svc_driver);
 
     return status;
@@ -474,6 +506,25 @@ fsp_err_t R_HUSKY_SVC_GetLastFspError(void)
 /***********************************************************************************************************************
  * Private functions
  **********************************************************************************************************************/
+
+/*******************************************************************************************************************//**
+ * @brief Temporarily raises the driver timeout for a model-reloading control command.
+ * @req RHUSKY-CR-023
+ **********************************************************************************************************************/
+static void r_husky_svc_control_timeout_enter(uint32_t * const p_saved_timeout_ms)
+{
+    *p_saved_timeout_ms             = g_r_husky_svc_driver.timeout_ms;
+    g_r_husky_svc_driver.timeout_ms = R_HUSKY_SVC_CONTROL_TIMEOUT_MS;
+}
+
+/*******************************************************************************************************************//**
+ * @brief Restores the short query timeout after a control command so unplug detection stays fast.
+ * @req RHUSKY-CR-023
+ **********************************************************************************************************************/
+static void r_husky_svc_control_timeout_leave(uint32_t saved_timeout_ms)
+{
+    g_r_husky_svc_driver.timeout_ms = saved_timeout_ms;
+}
 
 /*******************************************************************************************************************//**
  * @brief Populates a caller-owned snapshot struct from the internal driver state after a query.

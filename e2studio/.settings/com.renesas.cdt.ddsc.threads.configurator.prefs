@@ -9,4 +9,7 @@ collapse/module.driver.spi_on_spi.894143998=false
 collapse/module.driver.uart_on_sci_uart.1781863250=false
 collapse/module.driver.uart_on_sci_uart.309764556=false
 collapse/module.driver.uart_on_sci_uart.433074232=false
+collapse/module.freertos.freertosfat.2071106927=false
+collapse/module.middleware.rm_freertos_plus_fat.685728732=false
+collapse/module.middleware.rm_freertos_port.2071106999=false
 eclipse.preferences.version=1

@@ -16,20 +16,20 @@
   </generalSettings>
   <raBspConfiguration/>
   <raClockConfiguration>
-    <node id="board.clock.xtal.freq" mul="20000000" option="_edit"/>
+    <node id="board.clock.xtal.freq" mul="24000000" option="_edit"/>
     <node id="board.clock.hoco.freq" option="board.clock.hoco.freq.20m"/>
     <node id="board.clock.loco.freq" option="board.clock.loco.freq.32768"/>
     <node id="board.clock.moco.freq" option="board.clock.moco.freq.8m"/>
     <node id="board.clock.subclk.freq" option="board.clock.subclk.freq.32768"/>
     <node id="board.clock.pll.source" option="board.clock.pll.source.xtal"/>
-    <node id="board.clock.pll.div" option="board.clock.pll.div.2"/>
+    <node id="board.clock.pll.div" option="board.clock.pll.div.3"/>
     <node id="board.clock.pll.mul" option="board.clock.pll.mul.200"/>
     <node id="board.clock.pll.display" option="board.clock.pll.display.value"/>
     <node id="board.clock.pll2.source" option="board.clock.pll2.source.xtal"/>
-    <node id="board.clock.pll2.div" option="board.clock.pll2.div.2"/>
-    <node id="board.clock.pll2.mul" option="board.clock.pll2.mul.240"/>
+    <node id="board.clock.pll2.div" option="board.clock.pll2.div.3"/>
+    <node id="board.clock.pll2.mul" option="board.clock.pll2.mul.300"/>
     <node id="board.clock.pll2.display" option="board.clock.pll2.display.value"/>
-    <node id="board.clock.clock.source" option="board.clock.clock.source.hoco"/>
+    <node id="board.clock.clock.source" option="board.clock.clock.source.pll"/>
     <node id="board.clock.clkout.source" option="board.clock.clkout.source.disabled"/>
     <node id="board.clock.uclk.source" option="board.clock.uclk.source.pll2"/>
     <node id="board.clock.u60ck.source" option="board.clock.u60ck.source.disabled"/>
@@ -38,12 +38,12 @@
     <node id="board.clock.cecclk.source" option="board.clock.cecclk.source.disabled"/>
     <node id="board.clock.iclk.div" option="board.clock.iclk.div.1"/>
     <node id="board.clock.pclka.div" option="board.clock.pclka.div.2"/>
-    <node id="board.clock.pclkb.div" option="board.clock.pclkb.div.2"/>
-    <node id="board.clock.pclkc.div" option="board.clock.pclkc.div.4"/>
-    <node id="board.clock.pclkd.div" option="board.clock.pclkd.div.1"/>
-    <node id="board.clock.bclk.div" option="board.clock.bclk.div.2"/>
+    <node id="board.clock.pclkb.div" option="board.clock.pclkb.div.16"/>
+    <node id="board.clock.pclkc.div" option="board.clock.pclkc.div.32"/>
+    <node id="board.clock.pclkd.div" option="board.clock.pclkd.div.8"/>
+    <node id="board.clock.bclk.div" option="board.clock.bclk.div.16"/>
     <node id="board.clock.bclkout.div" option="board.clock.bclkout.div.2"/>
-    <node id="board.clock.fclk.div" option="board.clock.fclk.div.4"/>
+    <node id="board.clock.fclk.div" option="board.clock.fclk.div.32"/>
     <node id="board.clock.clkout.div" option="board.clock.clkout.div.1"/>
     <node id="board.clock.uclk.div" option="board.clock.uclk.div.5"/>
     <node id="board.clock.u60ck.div" option="board.clock.u60ck.div.1"/>
@@ -128,8 +128,8 @@
       <configSetting altId="p109.output.high" configurationId="p109"/>
       <configSetting altId="p109.gpio_speed.gpio_speed_high" configurationId="p109.gpio_drivecapacity"/>
       <configSetting altId="p109.gpio_mode.gpio_mode_out.high" configurationId="p109.gpio_mode"/>
-      <configSetting altId="p110.output.low" configurationId="p110"/>
-      <configSetting altId="p110.gpio_mode.gpio_mode_out.low" configurationId="p110.gpio_mode"/>
+      <configSetting altId="p110.input" configurationId="p110"/>
+      <configSetting altId="p110.gpio_mode.gpio_mode_in" configurationId="p110.gpio_mode"/>
       <configSetting altId="p111.output.high" configurationId="p111"/>
       <configSetting altId="p111.gpio_speed.gpio_speed_high" configurationId="p111.gpio_drivecapacity"/>
       <configSetting altId="p111.gpio_mode.gpio_mode_out.high" configurationId="p111.gpio_mode"/>
@@ -138,18 +138,25 @@
       <configSetting altId="p112.gpio_mode.gpio_mode_out.high" configurationId="p112.gpio_mode"/>
       <configSetting altId="p113.input" configurationId="p113"/>
       <configSetting altId="p113.gpio_mode.gpio_mode_in" configurationId="p113.gpio_mode"/>
+      <configSetting altId="p113.gpio_pupd.gpio_pupd_ip_up" configurationId="p113.gpio_pupd"/>
       <configSetting altId="p114.input" configurationId="p114"/>
       <configSetting altId="p114.gpio_mode.gpio_mode_in" configurationId="p114.gpio_mode"/>
+      <configSetting altId="p114.gpio_pupd.gpio_pupd_ip_up" configurationId="p114.gpio_pupd"/>
       <configSetting altId="p115.input" configurationId="p115"/>
       <configSetting altId="p115.gpio_mode.gpio_mode_in" configurationId="p115.gpio_mode"/>
+      <configSetting altId="p115.gpio_pupd.gpio_pupd_ip_up" configurationId="p115.gpio_pupd"/>
       <configSetting altId="p202.output.low" configurationId="p202"/>
       <configSetting altId="p202.gpio_speed.gpio_speed_high" configurationId="p202.gpio_drivecapacity"/>
       <configSetting altId="p202.gpio_mode.gpio_mode_out.low" configurationId="p202.gpio_mode"/>
       <configSetting altId="p203.output.low" configurationId="p203"/>
       <configSetting altId="p203.gpio_speed.gpio_speed_high" configurationId="p203.gpio_drivecapacity"/>
       <configSetting altId="p203.gpio_mode.gpio_mode_out.low" configurationId="p203.gpio_mode"/>
-      <configSetting altId="p205.gpio_mode.gpio_mode_peripheral" configurationId="p205.gpio_mode"/>
-      <configSetting altId="p206.gpio_mode.gpio_mode_peripheral" configurationId="p206.gpio_mode"/>
+      <configSetting altId="p205.output.low" configurationId="p205"/>
+      <configSetting altId="p205.gpio_speed.gpio_speed_high" configurationId="p205.gpio_drivecapacity"/>
+      <configSetting altId="p205.gpio_mode.gpio_mode_out.low" configurationId="p205.gpio_mode"/>
+      <configSetting altId="p206.output.low" configurationId="p206"/>
+      <configSetting altId="p206.gpio_speed.gpio_speed_high" configurationId="p206.gpio_drivecapacity"/>
+      <configSetting altId="p206.gpio_mode.gpio_mode_out.low" configurationId="p206.gpio_mode"/>
       <configSetting altId="p207.output.low" configurationId="p207"/>
       <configSetting altId="p207.gpio_speed.gpio_speed_high" configurationId="p207.gpio_drivecapacity"/>
       <configSetting altId="p207.gpio_mode.gpio_mode_out.low" configurationId="p207.gpio_mode"/>
@@ -199,6 +206,10 @@
       <configSetting altId="p500.gpio_mode.gpio_mode_peripheral" configurationId="p500.gpio_mode"/>
       <configSetting altId="p501.gpio_speed.gpio_speed_high" configurationId="p501.gpio_drivecapacity"/>
       <configSetting altId="p501.gpio_mode.gpio_mode_peripheral" configurationId="p501.gpio_mode"/>
+      <configSetting altId="p505.gpio_speed.gpio_speed_high" configurationId="p505.gpio_drivecapacity"/>
+      <configSetting altId="p505.gpio_mode.gpio_mode_peripheral" configurationId="p505.gpio_mode"/>
+      <configSetting altId="p506.gpio_speed.gpio_speed_high" configurationId="p506.gpio_drivecapacity"/>
+      <configSetting altId="p506.gpio_mode.gpio_mode_peripheral" configurationId="p506.gpio_mode"/>
       <configSetting altId="p511.gpio_speed.gpio_speed_medium" configurationId="p511.gpio_drivecapacity"/>
       <configSetting altId="p511.gpio_mode.gpio_mode_peripheral" configurationId="p511.gpio_mode"/>
       <configSetting altId="p512.gpio_speed.gpio_speed_medium" configurationId="p512.gpio_drivecapacity"/>
@@ -213,10 +224,13 @@
       <configSetting altId="p608.gpio_mode.gpio_mode_out.low" configurationId="p608.gpio_mode"/>
       <configSetting altId="p609.input" configurationId="p609"/>
       <configSetting altId="p609.gpio_mode.gpio_mode_in" configurationId="p609.gpio_mode"/>
+      <configSetting altId="p609.gpio_pupd.gpio_pupd_ip_up" configurationId="p609.gpio_pupd"/>
       <configSetting altId="p610.input" configurationId="p610"/>
       <configSetting altId="p610.gpio_mode.gpio_mode_in" configurationId="p610.gpio_mode"/>
+      <configSetting altId="p610.gpio_pupd.gpio_pupd_ip_up" configurationId="p610.gpio_pupd"/>
       <configSetting altId="p611.input" configurationId="p611"/>
       <configSetting altId="p611.gpio_mode.gpio_mode_in" configurationId="p611.gpio_mode"/>
+      <configSetting altId="p611.gpio_pupd.gpio_pupd_ip_up" configurationId="p611.gpio_pupd"/>
       <configSetting altId="p613.gpio_mode.gpio_mode_peripheral" configurationId="p613.gpio_mode"/>
       <configSetting altId="p614.gpio_mode.gpio_mode_peripheral" configurationId="p614.gpio_mode"/>
       <configSetting altId="p615.output.low" configurationId="p615"/>
@@ -236,6 +250,7 @@
       <configSetting altId="p707.gpio_mode.gpio_mode_peripheral" configurationId="p707.gpio_mode"/>
       <configSetting altId="p800.input" configurationId="p800"/>
       <configSetting altId="p800.gpio_mode.gpio_mode_in" configurationId="p800.gpio_mode"/>
+      <configSetting altId="p800.gpio_pupd.gpio_pupd_ip_up" configurationId="p800.gpio_pupd"/>
       <configSetting altId="p905.output.low" configurationId="p905"/>
       <configSetting altId="p905.gpio_speed.gpio_speed_high" configurationId="p905.gpio_drivecapacity"/>
       <configSetting altId="p905.gpio_mode.gpio_mode_out.low" configurationId="p905.gpio_mode"/>
@@ -254,8 +269,6 @@
       <configSetting altId="pb01.gpio_mode.gpio_mode_peripheral" configurationId="pb01.gpio_mode"/>
       <configSetting altId="sci3.rxd.p309" configurationId="sci3.rxd" isUsedByDriver="true" peripheral="SCI3"/>
       <configSetting altId="sci3.txd.p310" configurationId="sci3.txd" isUsedByDriver="true" peripheral="SCI3"/>
-      <configSetting altId="sci4.rxd.p206" configurationId="sci4.rxd" peripheral="SCI4"/>
-      <configSetting altId="sci4.txd.p205" configurationId="sci4.txd" peripheral="SCI4"/>
       <configSetting altId="sci7.rxd.p614" configurationId="sci7.rxd" isUsedByDriver="true" peripheral="SCI7"/>
       <configSetting altId="sci7.txd.p613" configurationId="sci7.txd" isUsedByDriver="true" peripheral="SCI7"/>
       <configSetting altId="spi0.miso.p700" configurationId="spi0.miso" isUsedByDriver="true" peripheral="SPI0"/>

@@ -16,7 +16,6 @@
 #include "r_usb_basic_api.h"
 #include "r_usb_pcdc_api.h"
 #include "r_spi.h"
-#include "r_dtc.h"
 FSP_HEADER
 /** WDT on WDT Instance. */
 extern const wdt_instance_t g_wdt0;
@@ -140,10 +139,11 @@ void spi_master_callback(spi_callback_args_t *p_args);
 #endif
 
 #define RA_NOT_DEFINED (1)
-/* D2-DTC-001 (hand-wired, see hal_data.c): SPI0 DTC TX instance for blocking R_SPI_Write throughput.
- * Regenerating from the FSP Configurator without the DTC stack will revert this to NULL; re-apply. */
-extern const transfer_instance_t g_transfer_tx;
-#define g_spi_master_P_TRANSFER_TX (&g_transfer_tx)
+#if (RA_NOT_DEFINED == RA_NOT_DEFINED)
+#define g_spi_master_P_TRANSFER_TX (NULL)
+#else
+    #define g_spi_master_P_TRANSFER_TX (&RA_NOT_DEFINED)
+#endif
 #if (RA_NOT_DEFINED == RA_NOT_DEFINED)
 #define g_spi_master_P_TRANSFER_RX (NULL)
 #else

@@ -5,7 +5,8 @@
  * @details
  *  Init order: display service -> LVGL port (first frame) -> UI adapter -> system/relay/button/RTC services.
  *  Every 5 ms: advance the synthetic clock, execute UI commands, poll buttons/relay/system, run the HuskyLens
- *  cadence (boot probe after 600 ms, then one query every 200 ms), read the RTC once per second, evaluate the
+ *  cadence (boot probe after 600 ms, one query every 200 ms while connected, automatic silent reconnect probe
+ *  every 2 s while offline), read the RTC once per second, evaluate the
  *  weekly schedules, feed LVGL (touch), let the UI adapter consume physical buttons and refresh the adapter
  *  every 200 ms. Each service is optional: a failure is reported as a warning/error and the UI keeps running.
  **********************************************************************************************************************/
@@ -37,6 +38,24 @@
 
 #include "common_utils.h"
 
+#if (R_APP_USE_FREERTOS == 1)
+#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
+static SemaphoreHandle_t s_rt_mutex = NULL;
+static StaticSemaphore_t s_rt_mutex_buf;
+static inline void runtime_state_lock(void) { if (s_rt_mutex) { (void) xSemaphoreTakeRecursive(s_rt_mutex, portMAX_DELAY); } }
+static inline void runtime_state_unlock(void) { if (s_rt_mutex) { (void) xSemaphoreGiveRecursive(s_rt_mutex); } }
+#else
+static inline void runtime_state_lock(void) { }
+static inline void runtime_state_unlock(void) { }
+#endif
+
+/* Phase 2b: defer blocking AI commands from core task to AI task. */
+static volatile uint8_t s_ai_req = 0U;      /* 0 none, 1 reconnect, 2 set algo, 3 test */
+static volatile uint8_t s_ai_req_algo = 0U;
+static volatile uint8_t s_ai_req_user = 0U;
+
 /***********************************************************************************************************************
  * Macro definitions
  **********************************************************************************************************************/
@@ -45,6 +64,7 @@
 #define R_APP_RTC_ERR_THRESHOLD     (3U)    /**< Consecutive RTC read failures before the clock is marked invalid. */
 #define R_APP_AI_BOOT_DELAY_MS      (600U)  /**< Delay after the first frame before probing the HuskyLens. */
 #define R_APP_AI_POLL_PERIOD_MS     (200U)  /**< HuskyLens query period while connected. */
+#define R_APP_AI_RECONNECT_PERIOD_MS (2000U) /**< Automatic hot-plug re-probe period while AI is offline. */
 #define R_APP_AI_ERR_THRESHOLD      (3U)    /**< Consecutive query failures before the AI module is offline. */
 
 /***********************************************************************************************************************
@@ -66,7 +86,7 @@ typedef struct st_r_app_runtime
     bool     iopin_ready;        /**< X1..X12 input service open and producing samples. */
     bool     rtc_ready;
     bool     rtc_valid;          /**< RTC oscillator running and time set. */
-    bool     ai_started;         /**< Boot probe already attempted (no automatic retry). */
+    bool     ai_started;         /**< Boot probe already attempted; offline auto-retries use the same poll timer. */
     bool     ai_ready;           /**< HuskyLens service currently open and answering. */
     uint32_t now_ms;             /**< Logical runtime time advanced by measured loop elapsed (ms). */
     uint32_t loop_tick_ms;       /**< LVGL/SysTick timestamp at the previous loop iteration. */
@@ -599,77 +619,123 @@ static void runtime_ai_clear_detection(r_ai_info_t * ai)
     ai->product_count  = 0U;
 }
 
-static void runtime_ai_mark_offline(bool user_action)
+static void runtime_ai_mark_offline(bool user_action, bool announce)
 {
-    r_ai_info_t * ai = &s_snap.ai[0];
+    /* Release UART/service outside state lock (may block briefly). */
+    if (R_HUSKY_SVC_IsReady())
+    {
+        (void) R_HUSKY_SVC_Close();
+    }
 
-    s_rt.ai_ready       = false;
-    s_rt.ai_error_streak = 0U;
-    ai->state           = AI_OFFLINE;
-    runtime_ai_clear_detection(ai);
-    runtime_copy_str(ai->error, sizeof(ai->error), "No response");
+    runtime_state_lock();
+    {
+        r_ai_info_t * ai = &s_snap.ai[0];
 
-    runtime_add_error(R_APP_ERR_CODE_AI_LOST,
-                      "AI connection lost",
-                      "Check HuskyLens UART (P613/P614)");
-    runtime_record_event("AI connection lost");
-    runtime_set_toast(user_action ? "AI not responding" : "AI offline - check UART");
-    R_APP_Engine_StopAiPrograms(&s_snap, "AI connection lost");
+        s_rt.ai_ready        = false;
+        s_rt.ai_error_streak = 0U;
+        ai->state            = AI_OFFLINE;
+        runtime_ai_clear_detection(ai);
+        runtime_copy_str(ai->error, sizeof(ai->error), "No response");
+
+        if (announce)
+        {
+            runtime_add_error(R_APP_ERR_CODE_AI_LOST,
+                              "AI connection lost",
+                              "Check HuskyLens UART (P613/P614)");
+            runtime_record_event("AI connection lost");
+            runtime_set_toast(user_action ? "AI not responding" : "AI offline - check UART");
+            R_APP_Engine_StopAiPrograms(&s_snap, "AI connection lost");
+        }
+    }
+    runtime_state_unlock();
 }
 
-/* Probe / open the HuskyLens service. Blocking call executed from the main-loop context (boot delay or the
- * Reconnect action), never from an LVGL callback. */
-static void runtime_ai_connect(bool user_action)
+/* Probe / open the HuskyLens service. Blocking UART I/O runs without the state lock (Phase 2b). */
+static void runtime_ai_connect(bool user_action, bool quiet_retry)
 {
-    r_ai_info_t *    ai = &s_snap.ai[0];
-    r_husky_status_t status;
+    uint8_t requested_algo;
+    bool    enabled;
 
-    if (!ai->enabled)
+    runtime_state_lock();
+    enabled = ((0U < s_snap.ai_count) && s_snap.ai[0].enabled);
+    requested_algo = (0U < s_snap.ai_count) ? s_snap.ai[0].algorithm : R_APP_AI_DEFAULT_ALGORITHM;
+    if (enabled)
+    {
+        r_ai_info_t * ai = &s_snap.ai[0];
+        s_rt.ai_ready = false;
+        ai->state = AI_CONNECTING;
+        ai->error[0] = '\0';
+        runtime_ai_clear_detection(ai);
+        s_rt.ai_started = true;
+        s_rt.ai_poll_ms = s_rt.now_ms;
+    }
+    runtime_state_unlock();
+
+    if (!enabled)
     {
         return;
     }
 
-    ai->state = AI_CONNECTING;
-    ai->error[0] = '\0';
-    runtime_ai_clear_detection(ai);
-    s_rt.ai_started = true;
-
-    APP_PRINT("[APP] Probing HuskyLens on SCI7 (9600 8N1)...\r\n");
-    status = R_HUSKY_SVC_Init();
-
-    if (R_HUSKY_STATUS_OK == status)
+    /* A previous runtime disconnect leaves the service open; close it before re-initializing. */
+    if (R_HUSKY_SVC_IsReady())
     {
-        /* Service Init applied the default algorithm; switch to the configured model if different. */
-        if ((uint32_t) ai->algorithm != (uint32_t) R_HUSKY_SVC_DEFAULT_ALGORITHM)
-        {
-            r_husky_status_t const algo_status =
-                R_HUSKY_SVC_SetAlgorithm((r_husky_algorithm_t) ai->algorithm);
-
-            APP_PRINT("[APP] HuskyLens algorithm %u apply: status=%d\r\n",
-                      (unsigned int) ai->algorithm, (int) algo_status);
-            if (R_HUSKY_STATUS_OK != algo_status)
-            {
-                ai->algorithm = (uint8_t) R_HUSKY_SVC_DEFAULT_ALGORITHM;
-                runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(ai->algorithm));
-            }
-        }
-
-        s_rt.ai_ready        = true;
-        s_rt.ai_error_streak = 0U;
-        ai->state            = AI_CONNECTED;
-        ai->error[0]         = '\0';
-
-        runtime_clear_error(R_APP_ERR_CODE_AI_LOST);
-        runtime_record_event("AI connected");
-        runtime_set_toast("AI connected");
-        APP_PRINT("[APP] HuskyLens connected\r\n");
+        (void) R_HUSKY_SVC_Close();
     }
-    else
+
+    if (!quiet_retry)
     {
-        APP_PRINT("[APP] HuskyLens init failed: status=%d fsp=0x%X\r\n",
-                  (int) status,
-                  (unsigned int) R_HUSKY_SVC_GetLastFspError());
-        runtime_ai_mark_offline(user_action);
+        APP_PRINT("[APP] Probing HuskyLens on SCI7 (9600 8N1)...\r\n");
+    }
+
+    {
+        r_husky_status_t status = R_HUSKY_SVC_Init();
+
+        if (R_HUSKY_STATUS_OK == status)
+        {
+            uint8_t applied_algo = (uint8_t) R_HUSKY_SVC_DEFAULT_ALGORITHM;
+
+            /* Service Init applied the default algorithm; switch to the configured model if different. */
+            if ((uint32_t) requested_algo != (uint32_t) R_HUSKY_SVC_DEFAULT_ALGORITHM)
+            {
+                r_husky_status_t const algo_status =
+                    R_HUSKY_SVC_SetAlgorithm((r_husky_algorithm_t) requested_algo);
+
+                APP_PRINT("[APP] HuskyLens algorithm %u apply: status=%d\r\n",
+                          (unsigned int) requested_algo, (int) algo_status);
+                if (R_HUSKY_STATUS_OK == algo_status)
+                {
+                    applied_algo = requested_algo;
+                }
+            }
+
+            runtime_state_lock();
+            if ((0U < s_snap.ai_count) && s_snap.ai[0].enabled)
+            {
+                r_ai_info_t * ai = &s_snap.ai[0];
+                s_rt.ai_ready        = true;
+                s_rt.ai_error_streak = 0U;
+                ai->state            = AI_CONNECTED;
+                ai->error[0]         = '\0';
+                ai->algorithm        = applied_algo;
+                runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(ai->algorithm));
+                s_rt.ai_poll_ms = s_rt.now_ms;
+                runtime_clear_error(R_APP_ERR_CODE_AI_LOST);
+                runtime_record_event("AI connected");
+                runtime_set_toast("AI connected");
+            }
+            runtime_state_unlock();
+            APP_PRINT("[APP] HuskyLens connected\r\n");
+        }
+        else
+        {
+            if (!quiet_retry)
+            {
+                APP_PRINT("[APP] HuskyLens init failed: status=%d fsp=0x%X\r\n",
+                          (int) status,
+                          (unsigned int) R_HUSKY_SVC_GetLastFspError());
+            }
+            runtime_ai_mark_offline(user_action, !quiet_retry);
+        }
     }
 }
 
@@ -678,8 +744,15 @@ static bool runtime_ai_query(bool force_fail)
 {
     r_husky_svc_snapshot_t husky;
     r_husky_status_t       status;
+    bool                   ready;
+    bool                   enabled;
 
-    if ((!s_rt.ai_ready) || (0U == s_snap.ai_count) || (!s_snap.ai[0].enabled))
+    runtime_state_lock();
+    ready = s_rt.ai_ready;
+    enabled = ((0U < s_snap.ai_count) && s_snap.ai[0].enabled);
+    runtime_state_unlock();
+
+    if ((!ready) || (!enabled))
     {
         return false;
     }
@@ -689,16 +762,25 @@ static bool runtime_ai_query(bool force_fail)
 
     if (R_HUSKY_STATUS_OK == status)
     {
+        runtime_state_lock();
         s_rt.ai_error_streak = 0U;
         runtime_ai_update_result(&husky);
+        runtime_state_unlock();
         return true;
     }
 
-    s_rt.ai_error_streak++;
-    if (force_fail || (s_rt.ai_error_streak >= R_APP_AI_ERR_THRESHOLD))
     {
-        APP_PRINT("[APP] HuskyLens query failed: status=%d\r\n", (int) status);
-        runtime_ai_mark_offline(false);
+        uint32_t streak;
+        runtime_state_lock();
+        s_rt.ai_error_streak++;
+        streak = s_rt.ai_error_streak;
+        runtime_state_unlock();
+
+        if (force_fail || (streak >= R_APP_AI_ERR_THRESHOLD))
+        {
+            APP_PRINT("[APP] HuskyLens query failed: status=%d\r\n", (int) status);
+            runtime_ai_mark_offline(false, true);
+        }
     }
 
     return false;
@@ -988,16 +1070,11 @@ static void runtime_cmd_ai(uint32_t arg, r_app_cmd_t cmd)
             {
                 runtime_set_toast("AI not connected");
             }
-            else if (runtime_ai_query(true))
-            {
-                (void) snprintf(msg, sizeof(msg), "Test: %s", ai->last_result);
-                runtime_set_toast(msg);
-                runtime_record_event(msg);
-                APP_PRINT("[APP] AI test: %s\r\n", ai->last_result);
-            }
             else
             {
-                runtime_set_toast("Test failed: no response");
+                s_ai_req_user = 1U;
+                s_ai_req = 3U; /* test query (handled by AI task) */
+                runtime_set_toast("AI test requested");
             }
             break;
         }
@@ -1015,12 +1092,9 @@ static void runtime_cmd_ai(uint32_t arg, r_app_cmd_t cmd)
                 runtime_set_toast("Enable AI module first");
                 break;
             }
-            if (s_rt.ai_ready)
-            {
-                (void) R_HUSKY_SVC_Close();
-                s_rt.ai_ready = false;
-            }
-            runtime_ai_connect(true);
+            s_ai_req_user = 1U;
+            s_ai_req = 1U; /* reconnect (handled by AI task) */
+            runtime_set_toast("AI reconnecting...");
             break;
         }
 
@@ -1036,19 +1110,15 @@ static void runtime_cmd_ai(uint32_t arg, r_app_cmd_t cmd)
                 R_APP_Engine_StopAiPrograms(&s_snap, "AI module disabled");
                 runtime_record_event("AI module disabled");
                 runtime_set_toast("AI module disabled");
-            }
-            else if (s_rt.ai_ready)
-            {
-                ai->state = AI_CONNECTED;
-                ai->error[0] = '\0';
-                runtime_clear_error(R_APP_ERR_CODE_AI_LOST);
-                runtime_record_event("AI module enabled");
-                runtime_set_toast("AI module enabled");
+                s_ai_req_user = 1U;
+                s_ai_req = 4U; /* disconnect/close (handled by AI task) */
             }
             else
             {
                 runtime_record_event("AI module enabled");
-                runtime_ai_connect(true);
+                runtime_set_toast("AI module enabled - connecting");
+                s_ai_req_user = 1U;
+                s_ai_req = 1U; /* reconnect/connect */
             }
             APP_PRINT("[APP] AI module enabled=%u state=%u ready=%u\r\n",
                       (unsigned int) ai->enabled,
@@ -1073,31 +1143,17 @@ static void runtime_cmd_ai(uint32_t arg, r_app_cmd_t cmd)
 
             if (s_rt.ai_ready && ai->enabled)
             {
-                r_husky_status_t const algo_status = R_HUSKY_SVC_SetAlgorithm((r_husky_algorithm_t) algo);
-
-                if (R_HUSKY_STATUS_OK == algo_status)
-                {
-                    runtime_ai_clear_detection(ai); /* new model: product counting restarts */
-                    (void) snprintf(msg, sizeof(msg), "AI model: %s", ai->function);
-                    runtime_set_toast(msg);
-                    runtime_record_event(msg);
-                    APP_PRINT("[APP] HuskyLens algorithm switched to %u (%s)\r\n",
-                              (unsigned int) algo, ai->function);
-                }
-                else
-                {
-                    ai->algorithm = prev_algo;
-                    runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(prev_algo));
-                    runtime_set_toast("Model switch failed");
-                    APP_PRINT("[APP] HuskyLens SetAlgorithm(%u) failed: status=%d\r\n",
-                              (unsigned int) algo, (int) algo_status);
-                }
+                s_ai_req_user = 1U;
+                s_ai_req_algo = algo;
+                s_ai_req = 2U; /* set algorithm (handled by AI task) */
+                runtime_set_toast("Applying AI model...");
             }
             else
             {
                 (void) snprintf(msg, sizeof(msg), "Model: %s (on connect)", ai->function);
                 runtime_set_toast(msg);
                 APP_PRINT("[APP] HuskyLens algorithm stored=%u (applies on connect)\r\n", (unsigned int) algo);
+                (void) prev_algo;
             }
             break;
         }
@@ -1832,6 +1888,13 @@ bool R_APP_Runtime_Init(void)
     (void) R_APP_SM_Transition(R_APP_SM_EVT_INIT_DONE, "runtime ready");
     R_APP_SM_Sync(&s_snap);
 
+#if (R_APP_USE_FREERTOS == 1)
+    if (NULL == s_rt_mutex)
+    {
+        s_rt_mutex = xSemaphoreCreateRecursiveMutexStatic(&s_rt_mutex_buf);
+    }
+#endif
+
     /* Runtime is fully initialized: enable the external 0.2 s hardware watchdog and log the state. */
     R_WDT_EXT_Enable();
     APP_PRINT("[D2][WDT] external WDT enabled (P206=1, P205 pulse every %u ms, timeout ~200 ms)\r\n",
@@ -1850,7 +1913,135 @@ bool R_APP_Runtime_Init(void)
     return true;
 }
 
-void R_APP_Runtime_Loop5ms(void)
+static void runtime_ai_step_internal(void)
+{
+    /* AI module: boot probe after the first frame, periodic query while connected, and silent hot-plug
+     * re-probe while offline so plugging/unplugging the camera updates the UI without a reset.
+     * Phase 2b: decide action under state lock, run blocking UART I/O outside lock. */
+    bool do_connect = false;
+    bool do_query = false;
+    bool quiet_retry = false;
+    uint8_t req;
+    uint8_t req_algo;
+    bool req_user;
+
+    req = s_ai_req;
+    req_algo = s_ai_req_algo;
+    req_user = (0U != s_ai_req_user);
+    if (0U != req)
+    {
+        s_ai_req = 0U;
+        s_ai_req_user = 0U;
+    }
+
+    if (1U == req) /* reconnect */
+    {
+        runtime_ai_connect(req_user, !req_user);
+        return;
+    }
+    else if (2U == req) /* set algorithm */
+    {
+        r_husky_status_t const algo_status = R_HUSKY_SVC_SetAlgorithm((r_husky_algorithm_t) req_algo);
+        runtime_state_lock();
+        if ((0U < s_snap.ai_count))
+        {
+            r_ai_info_t * ai = &s_snap.ai[0];
+            if (R_HUSKY_STATUS_OK == algo_status)
+            {
+                ai->algorithm = req_algo;
+                runtime_copy_str(ai->function, sizeof(ai->function), runtime_ai_algo_name(ai->algorithm));
+                runtime_ai_clear_detection(ai);
+                runtime_set_toast("AI model applied");
+                runtime_record_event("AI model applied");
+            }
+            else
+            {
+                runtime_set_toast("Model switch failed");
+            }
+        }
+        runtime_state_unlock();
+        APP_PRINT("[APP] HuskyLens deferred SetAlgorithm(%u): status=%d\r\n", (unsigned int) req_algo, (int) algo_status);
+        return;
+    }
+    else if (3U == req) /* test query */
+    {
+        bool ok = runtime_ai_query(req_user);
+        runtime_state_lock();
+        if (ok && (0U < s_snap.ai_count))
+        {
+            char msg[40];
+            (void) snprintf(msg, sizeof(msg), "Test: %s", s_snap.ai[0].last_result);
+            runtime_set_toast(msg);
+            runtime_record_event(msg);
+        }
+        else if (!ok)
+        {
+            runtime_set_toast("Test failed: no response");
+        }
+        runtime_state_unlock();
+        return;
+    }
+    else if (4U == req) /* disconnect/close */
+    {
+        if (R_HUSKY_SVC_IsReady())
+        {
+            (void) R_HUSKY_SVC_Close();
+        }
+        runtime_state_lock();
+        s_rt.ai_ready = false;
+        s_rt.ai_error_streak = 0U;
+        if (0U < s_snap.ai_count)
+        {
+            s_snap.ai[0].state = AI_NOT_CONFIGURED;
+        }
+        runtime_state_unlock();
+        return;
+    }
+
+    runtime_state_lock();
+    if ((0U < s_snap.ai_count) && s_snap.ai[0].enabled)
+    {
+        if (!s_rt.ai_started)
+        {
+            if (s_rt.now_ms >= s_rt.ai_boot_ms)
+            {
+                do_connect = true;
+                quiet_retry = false;
+            }
+        }
+        else
+        {
+            uint32_t const ai_period = s_rt.ai_ready ? R_APP_AI_POLL_PERIOD_MS : R_APP_AI_RECONNECT_PERIOD_MS;
+
+            if ((s_rt.now_ms - s_rt.ai_poll_ms) >= ai_period)
+            {
+                if (s_rt.ai_ready)
+                {
+                    s_rt.ai_poll_ms = s_rt.now_ms; /* claim slot before releasing lock */
+                    do_query = true;
+                }
+                else
+                {
+                    do_connect = true;
+                    quiet_retry = true;
+                    s_rt.ai_poll_ms = s_rt.now_ms; /* avoid repeated probes while connect is in progress */
+                }
+            }
+        }
+    }
+    runtime_state_unlock();
+
+    if (do_query)
+    {
+        (void) runtime_ai_query(false);
+    }
+    else if (do_connect)
+    {
+        runtime_ai_connect(false, quiet_retry);
+    }
+}
+
+static void runtime_core_step_internal(void)
 {
     uint32_t const now = lvgl_port_get_tick_ms();
     uint32_t       elapsed;
@@ -1931,27 +2122,6 @@ void R_APP_Runtime_Loop5ms(void)
         }
     }
 
-    /* AI module: boot probe once after the first frame, then periodic query while connected. */
-    if ((0U < s_snap.ai_count) && s_snap.ai[0].enabled)
-    {
-        if (!s_rt.ai_started)
-        {
-            if (s_rt.now_ms >= s_rt.ai_boot_ms)
-            {
-                runtime_ai_connect(false);
-                s_rt.ai_poll_ms = s_rt.now_ms;
-            }
-        }
-        else if ((s_rt.now_ms - s_rt.ai_poll_ms) >= R_APP_AI_POLL_PERIOD_MS)
-        {
-            s_rt.ai_poll_ms = s_rt.now_ms;
-            if (s_rt.ai_ready)
-            {
-                (void) runtime_ai_query(false);
-            }
-        }
-    }
-
     /* RTC once per second. */
     if (s_rt.rtc_ready && ((s_rt.now_ms - s_rt.rtc_poll_ms) >= R_APP_RUNTIME_RTC_PERIOD_MS))
     {
@@ -2004,6 +2174,38 @@ void R_APP_Runtime_Loop5ms(void)
         s_rt.ui_refresh_ms = s_rt.now_ms;
         R_UI_Adapter_Refresh();
     }
+}
+
+void R_APP_Runtime_StepCore(uint32_t elapsed_ms)
+{
+    (void) elapsed_ms;
+    runtime_state_lock();
+    runtime_core_step_internal();
+    runtime_state_unlock();
+}
+
+void R_APP_Runtime_StepAi(void)
+{
+    /* Runs on the AI task (Phase 2b). Blocking UART I/O is done without holding state lock;
+     * snapshot mutations are committed under runtime_state_lock(). */
+    runtime_ai_step_internal();
+}
+
+void R_APP_Runtime_Lock(void)
+{
+    runtime_state_lock();
+}
+
+void R_APP_Runtime_Unlock(void)
+{
+    runtime_state_unlock();
+}
+
+void R_APP_Runtime_Loop5ms(void)
+{
+    /* Bare-metal path: preserve original single-loop behavior (core + AI in one cooperative iteration). */
+    runtime_core_step_internal();
+    runtime_ai_step_internal();
 }
 
 bool R_APP_Runtime_PostCommand(r_app_cmd_t cmd, uint32_t arg)
