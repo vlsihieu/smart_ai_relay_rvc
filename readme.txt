@@ -10,7 +10,7 @@ EEZ Studio screens plus hardware-key cursor navigation.
 
 Repository layout
 -----------------
-  e2studio/   Renesas e2studio (FSP 6.5.0) project: drivers, services, applications, UI
+  smart_ai_relay_rvc_freertos/   Renesas e2studio (FSP 6.5.0) project: drivers, services, applications, UI
   docs/       Design, checklist, traceability and module documentation (start here:
               docs/FIRMWARE_UI_CHECKLIST.md for the done/pending status)
   readme.txt  This file

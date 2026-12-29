@@ -256,7 +256,7 @@ managed build. Demo files (`r_demo_<dev>.c`) exercise drivers directly for bring
 - Build: e2studio managed build. `Debug/**/subdir.mk` files are tracked in this repo and list every
   source; when adding a `.c` file, add its C_SRCS/C_DEPS/OBJS lines (the GENIE module is the worked
   example). Command line: prepend the GCC 10.2 + chocolatey bin dirs to PATH, then
-  `make -C e2studio/Debug -j8 all`. Gate: APP + LCDTEST at 0 warnings.
+  `make -C smart_ai_relay_rvc_freertos/Debug -j8 all`. Gate: APP + LCDTEST at 0 warnings.
 
 ## 13. Reading guide for reviewers (re-implementation path)
 

@@ -5,7 +5,7 @@
 > When reporting a new bug or requesting a further fix, just state the ID (e.g. "fix OPEN-006", "do TASK-P1-001").
 >
 > Source documents: `SAD.md` (architecture) · `SUD.md` (operation) · `DRIVER_DESIGN_RA6M5.md` (drivers, section 4 lists fixed bugs)
-> · `PLC_DESIGN.md` (phased PLC scenario) · `spi_ek_ra6m5_ep/e2studio/VSCODE.md` (build/flash/debug).
+> · `PLC_DESIGN.md` (phased PLC scenario) · `spi_ek_ra6m5_ep/smart_ai_relay_rvc_freertos/VSCODE.md` (build/flash/debug).
 
 ## ID & Status Conventions
 
@@ -85,7 +85,7 @@
 | UI-003 | Implemented | LVGL↔ILI9341/touch bridge: `lvgl_port` (flush, indev, tick, `ui_init`) | `src/ui/core/src/lvgl_port.c` | Implemented; real display TEST-HW-001 | TEST-004 |
 | UI-004 | Implemented | Boot order: LVGL init + first frame right after display, without waiting for Husky/WiFi | `src/hal_entry.c` | Implemented | TEST-002 |
 | UI-005 | Implemented | Wired LVGL+UI into the e² studio/VS Code build: `lvgl_eez.mk` (197 files), `-include` line in `Debug/makefile`, `compile_commands.json` completed | `Debug/lvgl_eez.mk`, `Debug/makefile`, `Debug/compile_commands.json` | Implemented | TEST-002 |
-| UI-006 | Implemented | VS Code integration: `.vscode/settings/tasks/launch/extensions` + `VSCODE.md` (IntelliSense, build, J-Link flash, F5 debug) | `e2studio/.vscode/**`, `e2studio/VSCODE.md` | Implemented | Valid JSON; task build command exits 0 |
+| UI-006 | Implemented | VS Code integration: `.vscode/settings/tasks/launch/extensions` + `VSCODE.md` (IntelliSense, build, J-Link flash, F5 debug) | `smart_ai_relay_rvc_freertos/.vscode/**`, `smart_ai_relay_rvc_freertos/VSCODE.md` | Implemented | Valid JSON; task build command exits 0 |
 | UI-007 | Implemented | `opencode` command in PATH on Windows: `.cmd` shim cannot spawn → hardlink `opencode.exe` + set `opencode.path` | `~/.local/bin/opencode.exe`, `.vscode/settings.json` | Implemented (spawn verified) | TEST-005 |
 
 ## 4. TASK — PLC Implementation Tasks by Phase (`PLC_DESIGN.md`)

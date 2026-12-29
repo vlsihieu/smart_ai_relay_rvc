@@ -70,7 +70,7 @@ The reference is a compact smart-relay/PLC system (IM-31-02 V1.0 style) with:
 
 ## 4. Implementation status (2026-12-24, D1-PROTO-004 / D3-PROTO-004)
 
-Implemented in `e2studio/src/applications/src/r_app_genie.c/.h` (+ encoders in `r_genie_protocol.c`, USB raw tap
+Implemented in `smart_ai_relay_rvc_freertos/src/applications/src/r_app_genie.c/.h` (+ encoders in `r_genie_protocol.c`, USB raw tap
 ring in `src/services/communication/usb/src/r_usb_service.c`, `R_APP_Usb_ReadRaw` wrapper, runtime hooks in
 `r_app_runtime.c`). The GENIE module is the sole poller of `R_APP_Rs485_*` (19200 baud) and `R_APP_Usb_*`;
 all product writes go through the runtime command queue / engine / RTC staging — never direct driver calls.

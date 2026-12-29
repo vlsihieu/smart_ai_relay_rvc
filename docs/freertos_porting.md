@@ -3,19 +3,19 @@
 ## Current status (updated 29/12/2026)
 - `configuration.xml` was edited directly: the mistakenly added FreeRTOS+FAT stack was removed; FSP FreeRTOS port module (`module.middleware.rm_freertos_port`) + `config.awsfreertos.thread` were added (static allocation, tick hook enabled, idle hook disabled). The hand-written `FreeRTOSConfig.h` was deleted; FSP generates `ra_cfg/freertos/FreeRTOSConfig.h`.
 - `R_APP_USE_FREERTOS` is now `1`. LVGL tick/WDT moved to `vApplicationTickHook()`; idle/timer task memory is provided staticaly in `r_app_rtos.c` (no heap module).
-- FSP generation copies the kernel + Renesas port into `ra/` but does not emit `FreeRTOSConfig.h` for this configuration, so the hand-written config lives at `e2studio/src/applications/inc/FreeRTOSConfig.h` (static allocation only). If a future GUI change makes FSP generate `ra_cfg/freertos/FreeRTOSConfig.h`, delete the hand-written one to avoid ambiguity. Clock validation messages (PCLKD/ADC ratio) are pre-existing and do not block generation.
+- FSP generation copies the kernel + Renesas port into `ra/` but does not emit `FreeRTOSConfig.h` for this configuration, so the hand-written config lives at `smart_ai_relay_rvc_freertos/src/applications/inc/FreeRTOSConfig.h` (static allocation only). If a future GUI change makes FSP generate `ra_cfg/freertos/FreeRTOSConfig.h`, delete the hand-written one to avoid ambiguity. Clock validation messages (PCLKD/ADC ratio) are pre-existing and do not block generation.
 - Next step in e2studio: reload `configuration.xml` from disk (do NOT save the old editor buffer), Refresh, **Generate Project Content**, then Build.
 
 ## Previous status
 - `develop` source was originally bare-metal (`R_APP_Runtime_Loop5ms()` cooperative loop).
 - Local worktree `fix/develop-port-main-ai-fixes` contains Phase 0-2b source-level FreeRTOS integration:
-  - `R_APP_USE_FREERTOS` switch in `e2studio/src/applications/inc/r_app_config.h` (default `0`).
-  - `e2studio/src/applications/inc/FreeRTOSConfig.h`
-  - `e2studio/src/applications/inc/r_app_rtos.h`, `e2studio/src/applications/src/r_app_rtos.c` (`GuiTask` + `AiTask`)
-  - Runtime split: `R_APP_Runtime_StepCore()` / `R_APP_Runtime_StepAi()` in `e2studio/src/applications/src/r_app_runtime.c`
-  - App entry selects RTOS/bare-metal in `e2studio/src/applications/src/r_demo_app.c`
+  - `R_APP_USE_FREERTOS` switch in `smart_ai_relay_rvc_freertos/src/applications/inc/r_app_config.h` (default `0`).
+  - `smart_ai_relay_rvc_freertos/src/applications/inc/FreeRTOSConfig.h`
+  - `smart_ai_relay_rvc_freertos/src/applications/inc/r_app_rtos.h`, `smart_ai_relay_rvc_freertos/src/applications/src/r_app_rtos.c` (`GuiTask` + `AiTask`)
+  - Runtime split: `R_APP_Runtime_StepCore()` / `R_APP_Runtime_StepAi()` in `smart_ai_relay_rvc_freertos/src/applications/src/r_app_runtime.c`
+  - App entry selects RTOS/bare-metal in `smart_ai_relay_rvc_freertos/src/applications/src/r_demo_app.c`
 
-## What is still required (must be done in e2studio/FSP)
+## What is still required (must be done in smart_ai_relay_rvc_freertos/FSP)
 1. Add FreeRTOS to the RA FSP project (`configuration.xml`) using FSP FreeRTOS component/port for RA6M5 (Cortex-M33).
 2. Generate FSP code so the FreeRTOS kernel + port sources are included in the build.
 3. Set `R_APP_USE_FREERTOS` to `1`.

@@ -7,7 +7,7 @@
 | Document | SUD (Software User Description) — usage description for operators/technicians |
 | Product | Smart Relay PLC Firmware for the RA6M5 board (ILI9341 320×240 touch display) |
 | Status | **Phase 0** version (displays the Main Menu screen + background services running) — the full PLC features per `PLC_DESIGN.md` will update this document phase by phase |
-| Related documents | `SAD.md` (architecture), `PLC_DESIGN.md` (PLC design by phase), `DRIVER_DESIGN_RA6M5.md` (driver design), `spi_ek_ra6m5_ep/e2studio/VSCODE.md` (build/flash/debug using VS Code) |
+| Related documents | `SAD.md` (architecture), `PLC_DESIGN.md` (PLC design by phase), `DRIVER_DESIGN_RA6M5.md` (driver design), `spi_ek_ra6m5_ep/smart_ai_relay_rvc_freertos/VSCODE.md` (build/flash/debug using VS Code) |
 
 > **Feature status marking:** each section below clearly states `[Available]` (already running in the current firmware),
 > `[Phase 1–2]` (coming soon: live data + touch control) or `[Phase 3+]` (PLC engine and following features).

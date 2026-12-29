@@ -8,7 +8,7 @@
 | Audience | Engineers developing/maintaining the Smart Relay PLC system (RA6M5 + ILI9341 touch) |
 | Design status | **As-built through Phase 0** (driver fixed + LVGL boots the Main Menu screen) + **to-be** PLC phases 1–7 (see `PLC_DESIGN.md`) |
 | Date prepared | 14/12/2026 |
-| Related documents | `DRIVER_DESIGN_RA6M5.md` (driver layer design), `PLC_DESIGN.md` (PLC scenarios by phase), `spi_ek_ra6m5_ep/e2studio/VSCODE.md` (build/flash/debug on VS Code), user guide: `SUD.md` |
+| Related documents | `DRIVER_DESIGN_RA6M5.md` (driver layer design), `PLC_DESIGN.md` (PLC scenarios by phase), `spi_ek_ra6m5_ep/smart_ai_relay_rvc_freertos/VSCODE.md` (build/flash/debug on VS Code), user guide: `SUD.md` |
 
 ---
 

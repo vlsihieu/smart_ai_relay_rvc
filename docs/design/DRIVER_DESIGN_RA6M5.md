@@ -1,6 +1,6 @@
 # DRIVER design & configuration — RA6M5 (Smart Relay v2, project `spi_ek_ra6m5_ep`)
 
-> Document scope: **driver layer only** (`e2studio/src/drivers/**`) + FSP configuration directly related to the drivers
+> Document scope: **driver layer only** (`smart_ai_relay_rvc_freertos/src/drivers/**`) + FSP configuration directly related to the drivers
 > (`configuration.xml`, `ra_gen/`, `ra_cfg/fsp_cfg/`). The service/application layer is mentioned only at the driver call interface level.
 > Review/revision date: 14/12/2026. Build status after revision: `make all` succeeded, 12/12 driver files with **0 warnings / 0 errors**
 > with the project flags (`-O2 -Wall -Wextra -Wconversion -Wshadow … -std=c99`).
