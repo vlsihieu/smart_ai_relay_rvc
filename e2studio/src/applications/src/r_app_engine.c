@@ -33,6 +33,7 @@
 static uint8_t s_req[R_SRC_COUNT];        /**< Requested ON masks per automatic source (RULE, SCHEDULE). */
 static uint8_t s_prog_mask;               /**< Relays requested ON by the running program. */
 static uint8_t s_ai_rule_mask;            /**< Relays requested ON by active AI follow rules. */
+static uint8_t s_pid_relay_mask;          /**< Relays requested ON by PID rules (time-proportion duty). */
 static uint8_t s_ai_rule_cond;            /**< Bit n = AI rule n condition was true on the previous tick. */
 static uint8_t s_manual_on;               /**< Channels latched ON by the user (manual request). */
 static uint8_t s_manual_off;              /**< Channels forced OFF by the user while an automatic source requests them. */
@@ -237,7 +238,7 @@ static void engine_ret_mark(bool immediate)
 
 static void engine_refresh_rule_req(void)
 {
-    s_req[R_SRC_RULE] = (uint8_t) (s_prog_mask | s_ai_rule_mask);
+    s_req[R_SRC_RULE] = (uint8_t) (s_prog_mask | s_ai_rule_mask | s_pid_relay_mask);
 }
 
 /* D1-PLC-002: compare measured value against threshold using the rule comparator. */
@@ -601,6 +602,217 @@ static void engine_evaluate_ai_rules(r_app_snapshot_t * snap, uint32_t elapsed_m
                 }
             }
         }
+    }
+}
+
+/*******************************************************************************************************************//**
+ * @brief PID rule evaluation (TP02 F13-style): sample-gated positional PID with relay time-proportion output.
+ *
+ *  Auto-tuning follows the TP02 reaction-curve identification: full output until the PV crosses
+ *  5% of the initial step (dead time L, scaled by the TP02 modification formulas) and then 50%
+ *  (rising time dT), after which gains are computed as Kp = C*dT/L with C = 2.22 (P), 2.0 (PI)
+ *  or 2.67 (PID) from the TP02 constants 569/512/683, Ti/Td per Ziegler-Nichols reaction-curve
+ *  values. PV/setpoint/output use TP02-like 0..4000 counts; output drives the relay by
+ *  time-proportion over the rule window through the normal R_SRC_RULE arbitration.
+ **********************************************************************************************************************/
+static float engine_pid_clampf(float v, float lo, float hi)
+{
+    return (v < lo) ? lo : ((v > hi) ? hi : v);
+}
+
+static int32_t engine_pid_read_pv(r_app_snapshot_t const * snap)
+{
+    uint32_t pv = 0U;
+
+    /* Phase 1: AI product count is the only wired PV source (GENIE_G/ADC reserved). */
+    if (0U < snap->ai_count)
+    {
+        pv = snap->ai[0].product_count;
+    }
+
+    return (pv > 4000U) ? 4000 : (int32_t) pv;
+}
+
+static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
+{
+    uint8_t mask   = 0U;
+    uint8_t active = 0U;
+    uint32_t i;
+
+    for (i = 0U; i < R_APP_MAX_PID_RULES; i++)
+    {
+        r_pid_rule_t * rule = &snap->pid_rule[i];
+        int32_t        pv;
+        float          sp;
+        float          dir;
+        uint32_t       sample_ms;
+        uint32_t       period_ms;
+
+        if ((!rule->enabled) || (rule->relay >= R_APP_RELAY_COUNT))
+        {
+            rule->state            = (uint8_t) R_PID_STATE_IDLE;
+            rule->autotune         = false;
+            rule->integral         = 0.0f;
+            rule->prev_error       = 0.0f;
+            rule->output           = 0.0f;
+            rule->sample_accum_ms  = 0U;
+            rule->window_accum_ms  = 0U;
+            rule->auto_elapsed_ms  = 0U;
+            continue;
+        }
+
+        active |= (uint8_t) (1U << i);
+        pv        = engine_pid_read_pv(snap);
+        sp        = engine_pid_clampf((float) rule->setpoint, 0.0f, 4000.0f);
+        dir       = rule->reverse ? -1.0f : 1.0f;
+        sample_ms = (0U != rule->sample_ms) ? rule->sample_ms : 100U;
+        period_ms = (0U != rule->period_ms) ? rule->period_ms : 2000U;
+
+        rule->sample_accum_ms += elapsed_ms;
+        rule->window_accum_ms += elapsed_ms;
+        if (R_PID_STATE_IDLE != rule->state)
+        {
+            rule->auto_elapsed_ms += elapsed_ms;
+        }
+
+        /* Auto-tune trigger (TP02 F13 auto mode entry). */
+        if (rule->autotune && (R_PID_STATE_IDLE == rule->state))
+        {
+            float const e0 = dir * (sp - (float) pv);
+
+            if (e0 <= 20.0f)
+            {
+                rule->autotune = false;
+                APP_PRINT("[PID] autotune R%u aborted: step too small (e0=%.1f)\r\n",
+                          (unsigned int) (rule->relay + 1U), (double) e0);
+            }
+            else
+            {
+                rule->auto_y0         = pv;
+                rule->auto_elapsed_ms = 0U;
+                rule->integral        = 0.0f;
+                rule->prev_error      = 0.0f;
+                rule->state           = (uint8_t) R_PID_STATE_AUTO_WAIT5;
+                APP_PRINT("[PID] autotune start R%u sp=%d y0=%d\r\n",
+                          (unsigned int) (rule->relay + 1U), (int) sp, (int) pv);
+            }
+        }
+
+        if (R_PID_STATE_IDLE != rule->state)
+        {
+            /* Auto-tuning: full output until the 50% crossing, TP02 identification thresholds. */
+            rule->output = 4000.0f;
+            if (rule->sample_accum_ms >= sample_ms)
+            {
+                float const e0  = dir * (sp - (float) rule->auto_y0);
+                int32_t const t5  = rule->auto_y0 + (int32_t) (dir * e0 * 0.05f);
+                int32_t const t50 = rule->auto_y0 + (int32_t) (dir * e0 * 0.50f);
+                bool const crossed5  = rule->reverse ? (pv <= t5) : (pv >= t5);
+                bool const crossed50 = rule->reverse ? (pv <= t50) : (pv >= t50);
+
+                if ((R_PID_STATE_AUTO_WAIT5 == rule->state) && crossed5)
+                {
+                    float const l_raw = (float) rule->auto_elapsed_ms;
+                    float       l_mod = rule->reverse ? (l_raw * (4000.0f - sp) / e0) : (l_raw * sp / e0);
+
+                    if (l_mod < 1.0f)
+                    {
+                        l_mod = 1.0f;
+                    }
+                    rule->auto_dead_ms = (int32_t) (l_mod + 0.5f);
+                    rule->state        = (uint8_t) R_PID_STATE_AUTO_WAIT50;
+                }
+                else if ((R_PID_STATE_AUTO_WAIT50 == rule->state) && crossed50)
+                {
+                    float const total_raw = (float) rule->auto_elapsed_ms;
+                    float const total_mod = rule->reverse ? (total_raw * (4000.0f - sp) / e0) :
+                                                            (total_raw * sp / e0);
+                    float const dead      = (float) rule->auto_dead_ms;
+                    float const rise      = total_mod - dead;
+
+                    if ((dead >= 1.0f) && (rise > 0.0f))
+                    {
+                        float kp_c = 2.22f;
+
+                        if (R_PID_MODE_PI == rule->mode)
+                        {
+                            kp_c = 2.0f;
+                        }
+                        else if (R_PID_MODE_PID == rule->mode)
+                        {
+                            kp_c = 2.67f;
+                        }
+
+                        rule->kp     = kp_c * rise / dead;
+                        rule->ti_ms  = (R_PID_MODE_P == rule->mode) ? 0.0f :
+                                       ((R_PID_MODE_PI == rule->mode) ? (3.33f * dead) : (2.0f * dead));
+                        rule->td_ms  = (R_PID_MODE_PID == rule->mode) ? (0.5f * dead) : 0.0f;
+                        APP_PRINT("[PID] autotune done R%u L=%.0fms dT=%.0fms Kp=%.3f Ti=%.0fms Td=%.0fms\r\n",
+                                  (unsigned int) (rule->relay + 1U), (double) dead, (double) rise,
+                                  (double) rule->kp, (double) rule->ti_ms, (double) rule->td_ms);
+                    }
+                    else
+                    {
+                        APP_PRINT("[PID] autotune R%u aborted: bad identification (L=%.0f dT=%.0f)\r\n",
+                                  (unsigned int) (rule->relay + 1U), (double) dead, (double) rise);
+                    }
+                    rule->autotune         = false;
+                    rule->state            = (uint8_t) R_PID_STATE_IDLE;
+                    rule->integral         = 0.0f;
+                    rule->prev_error       = 0.0f;
+                    rule->window_accum_ms  = 0U;
+                }
+                rule->sample_accum_ms = 0U;
+            }
+        }
+        else if (rule->sample_accum_ms >= sample_ms)
+        {
+            /* Normal positional PID (derivative on error), conditional-integration anti-windup. */
+            float const dt_s    = (float) rule->sample_accum_ms / 1000.0f;
+            float const e       = dir * (sp - (float) pv);
+            float       integ   = rule->integral;
+            float       deriv   = 0.0f;
+            float       u;
+            float       u_sat;
+
+            if ((rule->ti_ms > 0.0f) && (R_PID_MODE_P != rule->mode))
+            {
+                integ += e * dt_s;
+            }
+            if ((rule->td_ms > 0.0f) && (R_PID_MODE_PID == rule->mode) && (dt_s > 0.0f))
+            {
+                deriv = (e - rule->prev_error) / dt_s;
+            }
+            u     = rule->kp * (e + (((rule->ti_ms > 0.0f) && (R_PID_MODE_P != rule->mode)) ?
+                                     (integ / rule->ti_ms) : 0.0f) + (rule->td_ms * deriv));
+            u_sat = engine_pid_clampf(u, 0.0f, 4000.0f);
+            if ((u == u_sat) || ((u > 4000.0f) && (e < 0.0f)) || ((u < 0.0f) && (e > 0.0f)))
+            {
+                rule->integral = integ;
+            }
+            rule->output           = u_sat;
+            rule->prev_error       = e;
+            rule->sample_accum_ms  = 0U;
+        }
+
+        /* Time-proportion relay output over the rule window. */
+        if (rule->window_accum_ms >= period_ms)
+        {
+            rule->window_accum_ms %= period_ms;
+        }
+        if ((float) rule->window_accum_ms < (rule->output * (float) period_ms / 4000.0f))
+        {
+            mask |= (uint8_t) (1U << rule->relay);
+        }
+    }
+
+    snap->pid_active_mask = active;
+    snap->pid_relay_mask  = mask;
+    if (mask != s_pid_relay_mask)
+    {
+        s_pid_relay_mask = mask;
+        engine_refresh_rule_req();
+        (void) engine_apply(snap);
     }
 }
 
@@ -1094,6 +1306,7 @@ void R_APP_Engine_Tick(r_app_snapshot_t * snap, bool clock_changed, uint32_t ela
 
     /* PLC/AI rule engine: AI detections, inputs, timers and counters before schedules. */
     engine_evaluate_ai_rules(snap, elapsed_ms);
+    engine_evaluate_pid(snap, elapsed_ms);
     engine_evaluate_schedule(snap);
 
     if (clock_changed)

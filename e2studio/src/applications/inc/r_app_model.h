@@ -29,6 +29,7 @@ extern "C" {
 #define R_APP_MAX_SCHEDULES         (3U)   /**< Weekly schedules per relay (spec: 2..3). */
 #define R_APP_MAX_AI_MODULES        (4U)   /**< AI module slots (HuskyLens first). */
 #define R_APP_MAX_AI_RULES          (8U)   /**< Editable AI -> relay rules (WHEN/IF/THEN blocks). */
+#define R_APP_MAX_PID_RULES         (2U)   /**< PID control rules (TP02 F13-style, phase 1: RAM/session only). */
 #define R_APP_AI_RULE_ID_ANY        (0xFFFFU) /**< Rule matches any detected block target. */
 #define R_APP_AI_RULE_MIN_COUNT_MAX (32U)  /**< Maximum matching detections required (HuskyLens max results). */
 #define R_APP_AI_RULE_PULSE_MAX_MS  (3600000U) /**< Maximum AI-rule pulse duration (matches relay service). */
@@ -203,6 +204,61 @@ typedef struct st_r_ai_rule
     bool               retentive;      /**< Retentive timer/counter: hold state, reset when rule disabled. */
 } r_ai_rule_t;
 
+/** PID control mode (auto-tune target / active term set), adapted from TP02 F13. */
+typedef enum e_r_pid_mode
+{
+    R_PID_MODE_P   = 0, /**< Proportional only. */
+    R_PID_MODE_PI,      /**< Proportional + integral. */
+    R_PID_MODE_PID      /**< Proportional + integral + derivative. */
+} r_pid_mode_t;
+
+/** PID process-variable source. Phase 1 implements AI_COUNT; GENIE_G/ADC are reserved for future analog wiring. */
+typedef enum e_r_pid_pv_source
+{
+    R_PID_PV_AI_COUNT = 0, /**< snap.ai[0].product_count clamped to 0..4000 (phase 1). */
+    R_PID_PV_GENIE_G,      /**< Reserved: GENIE analog block value. */
+    R_PID_PV_ADC           /**< Reserved: FSP ADC channel (needs r_adc module). */
+} r_pid_pv_source_t;
+
+/** PID runtime state (engine-owned; autotune sub-states follow TP02 F13). */
+typedef enum e_r_pid_state
+{
+    R_PID_STATE_IDLE = 0, /**< Normal PID compute. */
+    R_PID_STATE_AUTO_WAIT5,   /**< Auto-tuning: output full, waiting for 5% crossing (dead time). */
+    R_PID_STATE_AUTO_WAIT50   /**< Auto-tuning: waiting for 50% crossing (rising time). */
+} r_pid_state_t;
+
+/**
+ * One PID control rule (TP02 F13-style function block adapted to the product engine).
+ * PV/setpoint/output use TP02-like 0..4000 counts. The relay is driven time-proportionally
+ * over period_ms with the computed output duty. RAM/session only in phase 1 (no Flash persistence, no UI editor).
+ */
+typedef struct st_r_pid_rule
+{
+    bool     enabled;        /**< Rule enabled (PID compute + relay request active). */
+    uint8_t  pv_source;      /**< r_pid_pv_source_t. */
+    uint8_t  mode;           /**< r_pid_mode_t. */
+    bool     reverse;        /**< Cooling logic (negative): drive output when PV above setpoint. */
+    uint8_t  relay;          /**< Output relay channel 0..7. */
+    int32_t  setpoint;       /**< Reference r(n), counts 0..4000. */
+    float    kp;             /**< Proportional gain (dimensionless on the 0..4000 scale). */
+    float    ti_ms;          /**< Integral time [ms] (0 = integral term off). */
+    float    td_ms;          /**< Derivative time [ms] (0 = derivative term off). */
+    uint32_t sample_ms;      /**< Sampling period Ts [ms] (0 = default 100). */
+    uint32_t period_ms;      /**< Time-proportion window [ms] (0 = default 2000). */
+    bool     autotune;       /**< Request TP02-style auto-tuning; cleared by the engine when finished/aborted. */
+    /* Runtime state below is owned by the engine tick (not persisted). */
+    uint8_t  state;          /**< r_pid_state_t. */
+    float    integral;       /**< Integral of error [counts*s]. */
+    float    prev_error;     /**< Previous sampled error (derivative on error, as TP02 velocity form). */
+    float    output;         /**< Last computed output, counts 0..4000. */
+    uint32_t sample_accum_ms;/**< Elapsed accumulator for the sampling gate. */
+    uint32_t window_accum_ms;/**< Elapsed accumulator inside the time-proportion window. */
+    uint32_t auto_elapsed_ms;/**< Elapsed since auto-tune start (dead/rising time measurement). */
+    int32_t  auto_y0;        /**< PV captured at auto-tune start. */
+    int32_t  auto_dead_ms;   /**< Measured dead time L [ms] (modified, TP02 formula). */
+} r_pid_rule_t;
+
 /** Storage save/load state displayed by Diagnostics and adapter. */
 typedef enum e_r_save_state
 {
@@ -280,6 +336,11 @@ typedef struct st_r_app_snapshot
     r_ai_rule_t   ai_rule[R_APP_MAX_AI_RULES];
     uint8_t       ai_rule_active_mask;       /**< bit n = rule n condition true in the current tick. */
     uint8_t       ai_rule_relay_mask;        /**< Relays requested ON by FOLLOW rules (source display). */
+
+    /* PID rules (TP02 F13-style; phase 1: PV from AI count, RAM/session only). */
+    r_pid_rule_t  pid_rule[R_APP_MAX_PID_RULES];
+    uint8_t       pid_active_mask;           /**< bit n = PID rule n enabled in the current tick. */
+    uint8_t       pid_relay_mask;            /**< Relays currently requested ON by PID time-proportion output. */
 
     /* Digital inputs X1..X12 from R_IOPIN_SVC. */
     bool          input_ready;               /**< True once the input service has produced a valid sample. */
