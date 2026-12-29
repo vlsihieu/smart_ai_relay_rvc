@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "r_app_engine.h"
+#include "r_app_pid_asm.h"
 #include "r_app_selftest.h"
 #include "r_relay_service.h"
 #include "common_utils.h"
@@ -654,6 +655,8 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
             rule->autotune         = false;
             rule->integral         = 0.0f;
             rule->prev_error       = 0.0f;
+            rule->pid_integral_i   = 0;
+            rule->pid_prev_e_i     = 0;
             rule->output           = 0.0f;
             rule->sample_accum_ms  = 0U;
             rule->window_accum_ms  = 0U;
@@ -692,6 +695,8 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                 rule->auto_elapsed_ms = 0U;
                 rule->integral        = 0.0f;
                 rule->prev_error      = 0.0f;
+                rule->pid_integral_i  = 0;
+                rule->pid_prev_e_i    = 0;
                 rule->state           = (uint8_t) R_PID_STATE_AUTO_WAIT5;
                 APP_PRINT("[PID] autotune start R%u sp=%d y0=%d\r\n",
                           (unsigned int) (rule->relay + 1U), (int) sp, (int) pv);
@@ -732,21 +737,17 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
 
                     if ((dead >= 1.0f) && (rise > 0.0f))
                     {
-                        float kp_c = 2.22f;
+                        /* TP02 gain formulas in the ARM assembly core; raws are TP02 stored units. */
+                        int32_t const kp_raw = pid_auto_kp_q8(rule->auto_dead_ms, (int32_t) (rise + 0.5f),
+                                                              (int32_t) rule->mode);
+                        int32_t const ti_raw = pid_auto_ti_ts(rule->auto_dead_ms, (int32_t) sample_ms);
+                        int32_t const td_raw = pid_auto_td_ts(rule->auto_dead_ms, (int32_t) sample_ms);
 
-                        if (R_PID_MODE_PI == rule->mode)
-                        {
-                            kp_c = 2.0f;
-                        }
-                        else if (R_PID_MODE_PID == rule->mode)
-                        {
-                            kp_c = 2.67f;
-                        }
-
-                        rule->kp     = kp_c * rise / dead;
-                        rule->ti_ms  = (R_PID_MODE_P == rule->mode) ? 0.0f :
-                                       ((R_PID_MODE_PI == rule->mode) ? (3.33f * dead) : (2.0f * dead));
-                        rule->td_ms  = (R_PID_MODE_PID == rule->mode) ? (0.5f * dead) : 0.0f;
+                        rule->kp    = (float) kp_raw / 256.0f;
+                        rule->ti_ms = (R_PID_MODE_P == rule->mode) ? 0.0f :
+                                      (((float) ti_raw / 256.0f) * (float) sample_ms);
+                        rule->td_ms = (R_PID_MODE_PID == rule->mode) ?
+                                      (((float) td_raw / 256.0f) * (float) sample_ms) : 0.0f;
                         APP_PRINT("[PID] autotune done R%u L=%.0fms dT=%.0fms Kp=%.3f Ti=%.0fms Td=%.0fms\r\n",
                                   (unsigned int) (rule->relay + 1U), (double) dead, (double) rise,
                                   (double) rule->kp, (double) rule->ti_ms, (double) rule->td_ms);
@@ -760,6 +761,8 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                     rule->state            = (uint8_t) R_PID_STATE_IDLE;
                     rule->integral         = 0.0f;
                     rule->prev_error       = 0.0f;
+                    rule->pid_integral_i   = 0;
+                    rule->pid_prev_e_i     = 0;
                     rule->window_accum_ms  = 0U;
                 }
                 rule->sample_accum_ms = 0U;
@@ -767,32 +770,19 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         }
         else if (rule->sample_accum_ms >= sample_ms)
         {
-            /* Normal positional PID (derivative on error), conditional-integration anti-windup. */
-            float const dt_s    = (float) rule->sample_accum_ms / 1000.0f;
-            float const e       = dir * (sp - (float) pv);
-            float       integ   = rule->integral;
-            float       deriv   = 0.0f;
-            float       u;
-            float       u_sat;
+            /* Normal positional PID via the ARM assembly core (TP02-style fixed point, Q8 gains).
+             * The reverse (cooling) direction is folded into the error sign seen by the core. */
+            int32_t const kp_q8 = (int32_t) (rule->kp * 256.0f);
+            int32_t const ki_q8 = (rule->ti_ms > 0.0f) ?
+                                  (int32_t) (rule->kp * 256.0f * (float) sample_ms / rule->ti_ms) : 0;
+            int32_t const kd_q8 = (rule->td_ms > 0.0f) ?
+                                  (int32_t) (rule->kp * 256.0f * rule->td_ms / (float) sample_ms) : 0;
+            int32_t const sp_i  = rule->reverse ? (int32_t) (4000.0f - sp + 0.5f) : (int32_t) (sp + 0.5f);
+            int32_t const pv_i  = rule->reverse ? (int32_t) (4000.0f - (float) pv) : pv;
 
-            if ((rule->ti_ms > 0.0f) && (R_PID_MODE_P != rule->mode))
-            {
-                integ += e * dt_s;
-            }
-            if ((rule->td_ms > 0.0f) && (R_PID_MODE_PID == rule->mode) && (dt_s > 0.0f))
-            {
-                deriv = (e - rule->prev_error) / dt_s;
-            }
-            u     = rule->kp * (e + (((rule->ti_ms > 0.0f) && (R_PID_MODE_P != rule->mode)) ?
-                                     (integ / rule->ti_ms) : 0.0f) + (rule->td_ms * deriv));
-            u_sat = engine_pid_clampf(u, 0.0f, 4000.0f);
-            if ((u == u_sat) || ((u > 4000.0f) && (e < 0.0f)) || ((u < 0.0f) && (e > 0.0f)))
-            {
-                rule->integral = integ;
-            }
-            rule->output           = u_sat;
-            rule->prev_error       = e;
-            rule->sample_accum_ms  = 0U;
+            rule->output          = (float) pid_step_q8(sp_i, pv_i, kp_q8, ki_q8, kd_q8,
+                                                         &rule->pid_integral_i, &rule->pid_prev_e_i);
+            rule->sample_accum_ms = 0U;
         }
 
         /* Time-proportion relay output over the rule window. */

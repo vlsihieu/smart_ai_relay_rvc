@@ -257,6 +257,8 @@ typedef struct st_r_pid_rule
     uint32_t auto_elapsed_ms;/**< Elapsed since auto-tune start (dead/rising time measurement). */
     int32_t  auto_y0;        /**< PV captured at auto-tune start. */
     int32_t  auto_dead_ms;   /**< Measured dead time L [ms] (modified, TP02 formula). */
+    int32_t  pid_integral_i; /**< Assembly PID step integral state (sum of error per sample). */
+    int32_t  pid_prev_e_i;   /**< Assembly PID step previous error. */
 } r_pid_rule_t;
 
 /** Storage save/load state displayed by Diagnostics and adapter. */
