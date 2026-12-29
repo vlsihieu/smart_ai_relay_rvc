@@ -4,8 +4,8 @@
  *
  * @details
  *  Frame format (GENIE_COMM.doc): request STX '?' COMMAND CS(H) CS(L) ETX, response STX '#' ... ETX,
- *  error STX '%' ASCII-code CS(H) CS(L) ETX. Checksum = low byte of the byte sum between STX and the
- *  checksum chars (prefix included), rendered as two uppercase ASCII hex digits.
+ *  error STX '%' ASCII-code CS(H) CS(L) ETX. Checksum = low byte of the byte sum from STX to the
+ *  checksum chars (STX and prefix included), rendered as two uppercase ASCII hex digits.
  *
  *  Command mapping to this product (8 relays Q1..Q8, inputs X1..X12, programs, AI/PLC rules, DS1307):
  *   - MR/ST/RU : RUN/STOP follows program running state; RU posts PROGRAM_START (selected), ST posts
@@ -518,7 +518,7 @@ static uint16_t genie_dispatch(r_app_genie_state_t *  p_state,
         genie_body_putc(body, &blen, vmaj);
         genie_body_putc(body, &blen, vmin);
         genie_body_putc(body, &blen, (uint8_t) ((uint8_t) '0' + p_state->points));
-        genie_body_putc(body, &blen, (uint8_t) '1'); /* Board always fits the DS1307 RTC. */
+        genie_body_putc(body, &blen, snap->rtc_valid ? (uint8_t) '1' : (uint8_t) '0'); /* D5: DS1307 present/valid. */
         return R_GENIE_Proto_EncodeResponse(p_out, capacity, body, blen);
     }
 
@@ -957,6 +957,11 @@ static uint16_t genie_dispatch(r_app_genie_state_t *  p_state,
             if ((hour > 23U) || (minute > 59U))
             {
                 return genie_error(p_state, p_out, capacity, R_GENIE_ERR_VALUE_RANGE);
+            }
+            if (!snap->rtc_valid)
+            {
+                /* GENIE_COMM error '6': RTC not exist / cannot operate RTC (e.g. DS1307 init/read failing). */
+                return genie_error(p_state, p_out, capacity, R_GENIE_ERR_RTC_ABSENT);
             }
             if (p_state->live)
             {

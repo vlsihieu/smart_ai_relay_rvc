@@ -97,7 +97,9 @@ uint16_t R_GENIE_Proto_EncodeFrame(uint8_t *       p_buf,
     p_buf[1] = prefix;
     (void) memcpy(&p_buf[2], p_body, (size_t) body_length);
 
-    checksum                  = R_GENIE_Proto_Checksum(&p_buf[1], (uint16_t) (body_length + 1U));
+    /* GENIE_COMM/IM3102V15 CMS example: checksum sums STX + prefix + body (low 8 bits). */
+    checksum                  = (uint8_t) ((uint32_t) R_GENIE_PROTO_STX +
+                                 (uint32_t) R_GENIE_Proto_Checksum(&p_buf[1], (uint16_t) (body_length + 1U)));
     p_buf[body_length + 2U]   = R_GENIE_Proto_HexChar((uint8_t) (checksum >> 4U));
     p_buf[body_length + 3U]   = R_GENIE_Proto_HexChar((uint8_t) (checksum & 0x0FU));
     p_buf[body_length + 4U]   = R_GENIE_PROTO_ETX;
@@ -166,7 +168,7 @@ bool R_GENIE_Proto_FeedByte(r_genie_parser_t *  parser,
             parser->length = 0U;
             return false;
         }
-        expected = R_GENIE_Proto_Checksum(parser->payload, data_len);
+        expected = (uint8_t) ((uint32_t) R_GENIE_PROTO_STX + (uint32_t) R_GENIE_Proto_Checksum(parser->payload, data_len));
         if ((uint8_t) (((uint8_t) hi << 4U) | (uint8_t) lo) != expected)
         {
             parser->length = 0U;

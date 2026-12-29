@@ -61,14 +61,14 @@ bool R_GENIE_Proto_FeedByte(r_genie_parser_t *  parser,
 #define R_GENIE_ERR_SECRET_DISABLED   ((uint8_t) '3') /**< Command disabled in secret (maintenance) mode. */
 #define R_GENIE_ERR_VALUE_RANGE       ((uint8_t) '4') /**< Data value out of range. */
 #define R_GENIE_ERR_ROM               ((uint8_t) '5') /**< GENIE system ROM error (reserved, not emitted). */
-#define R_GENIE_ERR_RTC_ABSENT        ((uint8_t) '6') /**< RTC absent / cannot operate (reserved, not emitted). */
+#define R_GENIE_ERR_RTC_ABSENT        ((uint8_t) '6') /**< RTC absent / invalid clock (BW R stage with no valid DS1307 time). */
 
 /** D1-PROTO-004: uppercase ASCII hex char for one nibble (0..15; values above 15 wrap via low nibble). */
 uint8_t R_GENIE_Proto_HexChar(uint8_t nibble);
 
 /**
  * D1-PROTO-004: build a complete frame STX prefix body CS(H) CS(L) ETX.
- * Checksum covers prefix + body (all bytes between STX and the checksum chars).
+ * Checksum covers STX + prefix + body (IM3102V15 CMS worked example ex. 02+3F+01+01+82+84=49H).
  * Total frame length is body_length + 5 and must not exceed R_GENIE_PROTO_MAX_PAYLOAD + separators.
  * Returns the frame length, or 0 when the arguments/capacity are invalid.
  */
