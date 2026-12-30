@@ -6,11 +6,11 @@
  *  ARM assembly core for the engine PID rules: TP02 (H8/300 assembly) auto-tuning gain
  *  calculations and a positional PID step in fixed point, called from engine_evaluate_pid(). Scaling conventions (counts 0..4000, gains in Q8):
  *    Kp  (TP02 stored units):  P = 569*dT/L, PI = 512*dT/L, PID = 683*dT/L  (equals Kp_engineering * 256)
- *    Ti/Ts (TP02 stored units): 14000*L/Ts, clamped to 32767 (TP02 clamp bands simplified to a cap)
+ *    Ti/Ts (TP02 stored units): 14000*L/Ts with TP02 clamp bands (PI: 32600/32700, PID: 32700/32750, cap 32767)
  *    Td/Ts (TP02 stored units): 128*L/Ts
  *  pid_step_q8 takes engineering Q8 gains (kp_q8, ki_q8 = Kp*Ts/Ti in Q8, kd_q8 = Kp*Td/Ts in Q8),
  *  keeps the integral (sum of error per sample) and previous error in caller-owned state, and
- *  returns the clamped output in counts (0..4000). No anti-windup in this reference step.
+ *  returns the clamped output in counts (0..4000) with conditional-integration anti-windup.
  **********************************************************************************************************/
     .syntax unified
     .cpu cortex-m33
@@ -65,14 +65,32 @@ pid_auto_ti_ts:
     ble     .Lti_max
     cmp     r1, #0
     ble     .Lti_max
-    mov     r2, #14000
-    mul     r3, r0, r2        /* 14000 * L */
-    sdiv    r0, r3, r1        /* / Ts */
+    movw    r3, #14000
+    mul     r3, r0, r3        /* 14000 * L */
+    sdiv    r0, r3, r1        /* v = 14000 * L / Ts */
+    movw    r1, #32000
+    cmp     r0, r1
+    bhi     .Lti_mid          /* v > 32000 (unsigned; v > 0 here) */
+    cmp     r2, #2            /* PID mode? */
+    beq     .Lti_band_pid1
+    movw    r0, #32600        /* PI band 1 */
+    bx      lr
+.Lti_band_pid1:
+    movw    r0, #32700        /* PID band 1 */
+    bx      lr
+.Lti_mid:
     movw    r1, #32767
     cmp     r0, r1
-    ble     .Lti_done
-    mov     r0, r1
-.Lti_done:
+    ble     .Lti_band2
+    mov     r0, r1            /* cap at 32767 */
+    bx      lr
+.Lti_band2:
+    cmp     r2, #2
+    beq     .Lti_band_pid2
+    movw    r0, #32700        /* PI band 2 */
+    bx      lr
+.Lti_band_pid2:
+    movw    r0, #32750        /* PID band 2 */
     bx      lr
 .Lti_max:
     movw    r0, #32767
@@ -116,20 +134,18 @@ pid_step_q8:
     ldr     r10, [sp, #44]    /* p_prev_error (stack arg 2) */
 
     sub     r11, r4, r5       /* e = sp - pv */
+    ldr     r5, [r9]          /* old integral (r5 pv now dead) */
+    add     r4, r5, r11       /* candidate integral (r4 sp now dead) */
 
-    ldr     r12, [r9]
-    add     r12, r12, r11     /* integral += e */
-    str     r12, [r9]
-
-    smull   r0, r1, r6, r11   /* acc = kp_q8 * e (64-bit in r0:r1) */
-    smull   r2, r3, r7, r12   /* ki_q8 * integral */
+    smull   r0, r1, r6, r11   /* acc = kp_q8 * e */
+    smull   r2, r3, r7, r4    /* ki_q8 * candidate */
     adds    r0, r0, r2
     adc     r1, r1, r3
 
-    ldr     r2, [r10]         /* prev_error */
-    sub     r2, r11, r2       /* deriv = e - prev_error */
+    ldr     r12, [r10]        /* prev_error */
+    sub     r12, r11, r12     /* deriv = e - prev_error */
     str     r11, [r10]
-    smull   r2, r3, r8, r2    /* kd_q8 * deriv: lo=r2 hi=r3 (r2 dead after this) */
+    smull   r2, r3, r8, r12   /* kd_q8 * deriv */
     adds    r0, r0, r2
     adc     r1, r1, r3
 
@@ -137,15 +153,34 @@ pid_step_q8:
     mov     r0, r0, lsr #8
     orr     r0, r0, r1, lsl #24
 
-    cmp     r0, #0
-    bge     .Lok1
-    mov     r0, #0
-.Lok1:
+    /* Conditional integration (anti-windup): reject the candidate integral when the
+     * output saturates in the same direction as the error. */
     movw    r1, #4000
     cmp     r0, r1
-    ble     .Lok2
+    bgt     .Lsat_hi
+    cmp     r0, #0
+    blt     .Lsat_lo
+    str     r4, [r9]          /* unsaturated: accept candidate */
+    b       .Ldone
+.Lsat_hi:
+    cmp     r11, #0
+    ble     .Laccept_hi       /* e <= 0 while saturated high: unwinding, accept */
+    str     r5, [r9]          /* reject: keep old integral */
     mov     r0, r1
-.Lok2:
-
+    b       .Ldone
+.Laccept_hi:
+    str     r4, [r9]
+    mov     r0, r1
+    b       .Ldone
+.Lsat_lo:
+    cmp     r11, #0
+    bge     .Laccept_lo       /* e >= 0 while saturated low: unwinding, accept */
+    str     r5, [r9]          /* reject: keep old integral */
+    mov     r0, #0
+    b       .Ldone
+.Laccept_lo:
+    str     r4, [r9]
+    mov     r0, #0
+.Ldone:
     pop     {r4-r11, pc}
     .size pid_step_q8, .-pid_step_q8

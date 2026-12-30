@@ -740,7 +740,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                         /* TP02 gain formulas in the ARM assembly core; raws are TP02 stored units. */
                         int32_t const kp_raw = pid_auto_kp_q8(rule->auto_dead_ms, (int32_t) (rise + 0.5f),
                                                               (int32_t) rule->mode);
-                        int32_t const ti_raw = pid_auto_ti_ts(rule->auto_dead_ms, (int32_t) sample_ms);
+                        int32_t const ti_raw = pid_auto_ti_ts(rule->auto_dead_ms, (int32_t) sample_ms, (int32_t) rule->mode);
                         int32_t const td_raw = pid_auto_td_ts(rule->auto_dead_ms, (int32_t) sample_ms);
 
                         rule->kp    = (float) kp_raw / 256.0f;

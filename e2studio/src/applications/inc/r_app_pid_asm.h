@@ -16,7 +16,7 @@ extern "C" {
 int32_t pid_auto_kp_q8(int32_t dead_ms, int32_t rise_ms, int32_t mode);
 
 /** TP02 stored (Ti/Ts) = 14000*L/Ts clamped to 32767. */
-int32_t pid_auto_ti_ts(int32_t dead_ms, int32_t ts_ms);
+int32_t pid_auto_ti_ts(int32_t dead_ms, int32_t ts_ms, int32_t mode);
 
 /** TP02 stored (Td/Ts) = 128*L/Ts. */
 int32_t pid_auto_td_ts(int32_t dead_ms, int32_t ts_ms);
