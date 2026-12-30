@@ -23,18 +23,13 @@ void R_GENIE_Proto_Init(r_genie_parser_t * parser)
 
 uint8_t R_GENIE_Proto_Checksum(uint8_t const * payload, uint16_t length)
 {
-    uint32_t sum = 0U;
-    uint16_t i;
-
     if (NULL == payload)
     {
         return 0U;
     }
-    for (i = 0U; i < length; i++)
-    {
-        sum += (uint32_t) payload[i];
-    }
-    return (uint8_t) (sum & 0xFFU);
+
+    /* ARM assembly core (r_genie_checksum_asm.S): additive sum modulo 256. */
+    return genie_checksum_add(payload, length);
 }
 
 /*******************************************************************************************************************//**

@@ -38,6 +38,9 @@ void R_GENIE_Proto_Init(r_genie_parser_t * parser);
 /** D1-PROTO-002: additive checksum over payload bytes (low 8 bits). */
 uint8_t R_GENIE_Proto_Checksum(uint8_t const * payload, uint16_t length);
 
+/** ARM assembly additive-checksum core (sum modulo 256); data must be valid when length > 0. */
+uint8_t genie_checksum_add(uint8_t const * data, uint16_t length);
+
 /** D1-PROTO-002: parse ASCII hex nibble; returns 0..15 or -1 on invalid char. */
 int32_t R_GENIE_Proto_HexNibble(uint8_t ascii);
 

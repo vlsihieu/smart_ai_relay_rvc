@@ -13,6 +13,9 @@
 #include "r_storage_flash.h"
 #include "common_utils.h"
 
+/* ARM assembly CRC-32 core (r_storage_crc_asm.S); NULL data returns 0 there as well. */
+uint32_t storage_crc32_asm(uint8_t const * data, uint32_t length);
+
 /***********************************************************************************************************************
  * Macro definitions
  **********************************************************************************************************************/
@@ -508,23 +511,8 @@ static bool storage_build_job_record(r_app_snapshot_t * snap, uint32_t target)
 
 uint32_t R_APP_Storage_Crc32(uint8_t const * data, uint32_t length)
 {
-    uint32_t crc = 0xFFFFFFFFUL;
-    uint32_t i;
-    uint32_t bit;
-
-    if (NULL == data)
-    {
-        return 0U;
-    }
-    for (i = 0U; i < length; i++)
-    {
-        crc ^= (uint32_t) data[i];
-        for (bit = 0U; bit < 8U; bit++)
-        {
-            crc = ((0U != (crc & 1UL)) ? ((crc >> 1U) ^ 0xEDB88320UL) : (crc >> 1U));
-        }
-    }
-    return ~crc;
+    /* Bitwise-equivalent ARM assembly core (CRC-32/ISO-HDLC, poly 0xEDB88320). */
+    return storage_crc32_asm(data, length);
 }
 
 /*******************************************************************************************************************//**
