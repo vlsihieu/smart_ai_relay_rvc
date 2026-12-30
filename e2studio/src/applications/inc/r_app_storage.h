@@ -27,6 +27,8 @@ extern "C" {
 
 #define R_APP_STORAGE_MAGIC                   (0x31524153UL) /**< 'SAR1'. */
 #define R_APP_STORAGE_SCHEMA_VERSION          (3U)           /**< v3: split Program/Settings A/B records. */
+#define R_APP_STORAGE_SETTINGS_SCHEMA_VERSION (4U)           /**< v4: Settings blob gains persisted PID rule configs (Program stays v3). */
+#define R_APP_STORAGE_SETTINGS_LEGACY_BLOB_SIZE (248U)       /**< sizeof(Settings blob) in v3 records, for legacy migration. */
 #define R_APP_STORAGE_SLOT_COUNT              (2U)
 #define R_APP_STORAGE_SLOT_NONE               (0xFFU)
 
@@ -48,6 +50,27 @@ typedef enum e_r_app_storage_result
     R_APP_STORAGE_IDLE       /**< No job active / nothing to process. */
 } r_app_storage_result_t;
 
+/** Persisted PID rule configuration subset (runtime state is not stored). */
+typedef struct st_r_app_storage_pid_cfg
+{
+    bool     enabled;
+    uint8_t  pv_source;
+    uint8_t  mode;
+    bool     reverse;
+    uint8_t  relay;
+    int32_t  setpoint;
+    float    kp;
+    float    ti_ms;
+    float    td_ms;
+    uint32_t sample_ms;
+    uint32_t period_ms;
+    uint8_t  out_mode;
+    int32_t  relay_hi;
+    int32_t  relay_lo;
+    bool     manual;
+    int32_t  manual_output;
+} r_app_storage_pid_cfg_t;
+
 /** Settings-only persisted blob (Settings record payload). */
 typedef struct st_r_app_storage_settings_blob
 {
@@ -57,6 +80,7 @@ typedef struct st_r_app_storage_settings_blob
     uint8_t  language;            /**< UI language (R_APP_LANG_EN / R_APP_LANG_TW); stored in the former padding so the blob size is unchanged. */
     uint8_t  reserved[2];
     uint32_t relay_pulse_ms[R_APP_RELAY_COUNT];
+    r_app_storage_pid_cfg_t pid_cfg[R_APP_MAX_PID_RULES]; /**< Persisted PID rules (schema v4; zeroed defaults for legacy v3 records). */
 } r_app_storage_settings_blob_t;
 
 /** Program/rules persisted blob (Program record payload). */

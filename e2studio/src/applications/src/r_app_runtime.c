@@ -1806,6 +1806,7 @@ static void runtime_cmd_pid_set(uint32_t arg)
         default:
             return;
     }
+    s_snap.dirty_settings = true; /* PID config persists via Settings Save. */
     R_APP_Engine_Tick(&s_snap, false, 0U);
     APP_PRINT("[PID] rule=%u field=%u value=%lu\r\n",
               (unsigned int) rule,
@@ -1854,6 +1855,7 @@ static void runtime_cmd_pid_gain_value(uint32_t arg)
         default:
             break;
     }
+    s_snap.dirty_settings = true;
     R_APP_Engine_Tick(&s_snap, false, 0U);
     APP_PRINT("[PID] gain rule=%u field=%u value=%.3f\r\n",
               (unsigned int) s_rt.pid_gain_rule,

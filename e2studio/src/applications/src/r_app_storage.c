@@ -12,6 +12,7 @@
 #include "r_app_storage.h"
 #include "r_storage_flash.h"
 #include "common_utils.h"
+#include "r_app_pid_asm.h"
 
 /* ARM assembly CRC-32 core (r_storage_crc_asm.S); NULL data returns 0 there as well. */
 uint32_t storage_crc32_asm(uint8_t const * data, uint32_t length);
@@ -194,7 +195,7 @@ static uint8_t storage_job_next_slot(uint32_t group)
     return (0U == g->active_slot) ? 1U : 0U;
 }
 
-static bool storage_header_valid(r_app_storage_header_t const * h, uint32_t expected_len)
+static bool storage_header_valid(r_app_storage_header_t const * h, uint32_t expected_len, uint16_t expected_schema)
 {
     r_app_storage_header_t copy;
     uint32_t               crc;
@@ -205,7 +206,7 @@ static bool storage_header_valid(r_app_storage_header_t const * h, uint32_t expe
     }
     (void) memcpy(&copy, h, sizeof(copy));
     if ((R_APP_STORAGE_MAGIC != copy.magic) ||
-        (R_APP_STORAGE_SCHEMA_VERSION != copy.schema_version) ||
+        (expected_schema != copy.schema_version) ||
         (expected_len != (uint32_t) copy.payload_length) ||
         (0U != (copy.flags & 0x0001U)))
     {
@@ -216,11 +217,12 @@ static bool storage_header_valid(r_app_storage_header_t const * h, uint32_t expe
     return (crc == h->header_crc);
 }
 
-static void storage_fill_header(r_app_storage_header_t * h, uint32_t seq, uint32_t payload_len, uint32_t payload_crc)
+static void storage_fill_header(r_app_storage_header_t * h, uint32_t seq, uint32_t payload_len, uint32_t payload_crc,
+                            uint16_t schema_version)
 {
     (void) memset(h, 0, sizeof(*h));
     h->magic          = R_APP_STORAGE_MAGIC;
-    h->schema_version = (uint16_t) R_APP_STORAGE_SCHEMA_VERSION;
+    h->schema_version = schema_version;
     h->flags          = 0U;
     h->seq            = seq;
     h->payload_length = payload_len;
@@ -231,7 +233,7 @@ static void storage_fill_header(r_app_storage_header_t * h, uint32_t seq, uint32
 
 static bool storage_program_record_valid(r_app_storage_program_record_t const * rec)
 {
-    if ((!storage_header_valid(&rec->header, (uint32_t) sizeof(rec->blob))) ||
+    if ((!storage_header_valid(&rec->header, (uint32_t) sizeof(rec->blob), (uint16_t) R_APP_STORAGE_SCHEMA_VERSION)) ||
         (R_APP_Storage_Crc32((uint8_t const *) &rec->blob, (uint32_t) sizeof(rec->blob)) != rec->header.payload_crc))
     {
         return false;
@@ -241,8 +243,13 @@ static bool storage_program_record_valid(r_app_storage_program_record_t const * 
 
 static bool storage_settings_record_valid(r_app_storage_settings_record_t const * rec)
 {
-    if ((!storage_header_valid(&rec->header, (uint32_t) sizeof(rec->blob))) ||
-        (R_APP_Storage_Crc32((uint8_t const *) &rec->blob, (uint32_t) sizeof(rec->blob)) != rec->header.payload_crc))
+    uint32_t const len    = rec->header.payload_length;
+    bool const     legacy = (len == (uint32_t) R_APP_STORAGE_SETTINGS_LEGACY_BLOB_SIZE);
+    uint16_t const schema = legacy ? (uint16_t) R_APP_STORAGE_SCHEMA_VERSION :
+                                     (uint16_t) R_APP_STORAGE_SETTINGS_SCHEMA_VERSION;
+
+    if ((!storage_header_valid(&rec->header, len, schema)) ||
+        (R_APP_Storage_Crc32((uint8_t const *) &rec->blob, len) != rec->header.payload_crc))
     {
         return false;
     }
@@ -251,7 +258,19 @@ static bool storage_settings_record_valid(r_app_storage_settings_record_t const 
 
 static bool storage_read_record(uint32_t group, uint8_t slot, void * rec)
 {
-    return R_STORAGE_FLASH_Read(storage_slot_offset(group, slot), rec, storage_group_record_size(group));
+    bool const ok = R_STORAGE_FLASH_Read(storage_slot_offset(group, slot), rec, storage_group_record_size(group));
+
+    if (ok && (STORAGE_GROUP_SETTINGS == group))
+    {
+        r_app_storage_settings_record_t * srec = (r_app_storage_settings_record_t *) rec;
+
+        if (R_APP_STORAGE_SETTINGS_LEGACY_BLOB_SIZE == srec->header.payload_length)
+        {
+            /* Legacy v3 record: PID config tail reads as factory defaults (all zero = disabled). */
+            (void) memset(srec->blob.pid_cfg, 0, sizeof(srec->blob.pid_cfg));
+        }
+    }
+    return ok;
 }
 
 static bool storage_record_valid(uint32_t group, void const * rec)
@@ -274,6 +293,32 @@ static void storage_settings_from_snapshot(r_app_snapshot_t const * snap, r_app_
     blob->relay_safe_mask = snap->relay_safe_mask;
     blob->language        = (R_APP_LANG_TW == snap->language) ? R_APP_LANG_TW : R_APP_LANG_EN; /* UI language, persisted with Settings. */
     (void) memcpy(blob->relay_pulse_ms, snap->relay_pulse_ms, sizeof(blob->relay_pulse_ms));
+    {
+        uint32_t pi;
+
+        for (pi = 0U; pi < R_APP_MAX_PID_RULES; pi++)
+        {
+            r_app_storage_pid_cfg_t * cfg  = &blob->pid_cfg[pi];
+            r_pid_rule_t const *      rule = &snap->pid_rule[pi];
+
+            cfg->enabled       = rule->enabled;
+            cfg->pv_source     = rule->pv_source;
+            cfg->mode          = rule->mode;
+            cfg->reverse       = rule->reverse;
+            cfg->relay         = rule->relay;
+            cfg->setpoint      = rule->setpoint;
+            cfg->kp            = rule->kp;
+            cfg->ti_ms         = rule->ti_ms;
+            cfg->td_ms         = rule->td_ms;
+            cfg->sample_ms     = rule->sample_ms;
+            cfg->period_ms     = rule->period_ms;
+            cfg->out_mode      = rule->out_mode;
+            cfg->relay_hi      = rule->relay_hi;
+            cfg->relay_lo      = rule->relay_lo;
+            cfg->manual        = rule->manual;
+            cfg->manual_output = rule->manual_output;
+        }
+    }
 }
 
 static void storage_settings_to_snapshot(r_app_storage_settings_blob_t const * blob, r_app_snapshot_t * snap)
@@ -284,6 +329,48 @@ static void storage_settings_to_snapshot(r_app_storage_settings_blob_t const * b
     /* Clamp on load: legacy records have 0 in this padding byte and must keep loading as English. */
     snap->language        = (R_APP_LANG_TW == blob->language) ? R_APP_LANG_TW : R_APP_LANG_EN;
     (void) memcpy(snap->relay_pulse_ms, blob->relay_pulse_ms, sizeof(snap->relay_pulse_ms));
+    {
+        uint32_t pi;
+
+        for (pi = 0U; pi < R_APP_MAX_PID_RULES; pi++)
+        {
+            r_app_storage_pid_cfg_t const * cfg  = &blob->pid_cfg[pi];
+            r_pid_rule_t *                  rule = &snap->pid_rule[pi];
+
+            rule->enabled       = cfg->enabled;
+            rule->pv_source     = cfg->pv_source;
+            rule->mode          = cfg->mode;
+            rule->reverse       = cfg->reverse;
+            rule->relay         = (cfg->relay < R_APP_RELAY_COUNT) ? cfg->relay : 0U;
+            rule->setpoint      = pid_clamp_counts(cfg->setpoint);
+            rule->kp            = cfg->kp;
+            rule->ti_ms         = cfg->ti_ms;
+            rule->td_ms         = cfg->td_ms;
+            rule->sample_ms     = cfg->sample_ms;
+            rule->period_ms     = cfg->period_ms;
+            rule->out_mode      = cfg->out_mode;
+            rule->relay_hi      = pid_clamp_counts(cfg->relay_hi);
+            rule->relay_lo      = pid_clamp_counts(cfg->relay_lo);
+            rule->manual        = cfg->manual;
+            rule->manual_output = pid_clamp_counts(cfg->manual_output);
+            /* Runtime state always restarts clean (velocity u(n-1) = 2000, as TP02 first run). */
+            rule->autotune         = false;
+            rule->state            = (uint8_t) R_PID_STATE_IDLE;
+            rule->integral         = 0.0f;
+            rule->prev_error       = 0.0f;
+            rule->output           = 0.0f;
+            rule->sample_accum_ms  = 0U;
+            rule->window_accum_ms  = 0U;
+            rule->auto_elapsed_ms  = 0U;
+            rule->auto_y0          = 0;
+            rule->auto_dead_ms     = 0;
+            rule->pid_u_prev_i     = 2000;
+            rule->pid_prev_e_i     = 0;
+            rule->pid_e2_i         = 0;
+            rule->relay_on         = false;
+            rule->auto_rise_ms     = 0;
+        }
+    }
 }
 
 static void storage_program_from_snapshot(r_app_snapshot_t const * snap, r_app_storage_program_blob_t * blob)
@@ -458,7 +545,7 @@ static bool storage_build_job_record(r_app_snapshot_t * snap, uint32_t target)
         s_job.payload_crc = R_APP_Storage_Crc32((uint8_t const *) &s_prog_work.blob,
                                                 (uint32_t) sizeof(s_prog_work.blob));
         storage_fill_header(&s_prog_work.header, next_seq, (uint32_t) sizeof(s_prog_work.blob),
-                            s_job.payload_crc);
+                            s_job.payload_crc, (uint16_t) R_APP_STORAGE_SCHEMA_VERSION);
         s_job.job = STORAGE_JOB_PROGRAM;
     }
     else
@@ -473,7 +560,7 @@ static bool storage_build_job_record(r_app_snapshot_t * snap, uint32_t target)
         s_job.payload_crc = R_APP_Storage_Crc32((uint8_t const *) &s_set_work.blob,
                                                 (uint32_t) sizeof(s_set_work.blob));
         storage_fill_header(&s_set_work.header, next_seq, (uint32_t) sizeof(s_set_work.blob),
-                            s_job.payload_crc);
+                            s_job.payload_crc, (uint16_t) R_APP_STORAGE_SETTINGS_SCHEMA_VERSION);
         s_job.job = STORAGE_JOB_SETTINGS;
     }
 
@@ -588,6 +675,14 @@ bool R_APP_Storage_ValidateSettingsBlob(r_app_storage_settings_blob_t const * bl
             return false;
         }
         if ((0U == blob->relay_pulse_ms[i]) || (blob->relay_pulse_ms[i] > R_APP_AI_RULE_PULSE_MAX_MS))
+        {
+            return false;
+        }
+    }
+    for (i = 0U; i < R_APP_MAX_PID_RULES; i++)
+    {
+        if ((blob->pid_cfg[i].mode > 2U) || (blob->pid_cfg[i].pv_source > 2U) ||
+            (blob->pid_cfg[i].out_mode > 1U))
         {
             return false;
         }

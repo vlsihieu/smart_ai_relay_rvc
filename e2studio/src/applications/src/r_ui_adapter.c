@@ -1910,6 +1910,22 @@ static void ui_on_pid_btn(lv_event_t * e)
                                                      R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_RELAY_LO, (uint32_t) v));
                     is_gain = false;
                     break;
+                case 6U: /* SAMPLE_MS */
+                    v = (int32_t) r->sample_ms + (up ? 10 : -10);
+                    if (v < 10) { v = 10; }
+                    if (v > 10000) { v = 10000; }
+                    (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                                     R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_SAMPLE_MS, (uint32_t) v));
+                    is_gain = false;
+                    break;
+                case 7U: /* PERIOD_MS */
+                    v = (int32_t) r->period_ms + (up ? 100 : -100);
+                    if (v < 0) { v = 0; }
+                    if (v > 600000) { v = 600000; }
+                    (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                                     R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_PERIOD_MS, (uint32_t) v));
+                    is_gain = false;
+                    break;
                 default: /* MOUT */
                     v = r->manual_output + (up ? 100 : -100);
                     if (v < 0) { v = 0; }
@@ -1929,7 +1945,7 @@ static void ui_on_pid_btn(lv_event_t * e)
             break;
         }
         case 9U: /* FIELD cycle KP -> TI -> TD -> HI -> LO -> MOUT */
-            s_pid_field = (uint8_t) (((uint32_t) s_pid_field + 1U) % 6U);
+            s_pid_field = (uint8_t) (((uint32_t) s_pid_field + 1U) % 8U);
             break;
         case 10U: /* RELAY cycle */
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
@@ -2048,8 +2064,11 @@ static void ui_refresh_pid_panel(r_app_snapshot_t const * s)
 
     mode_txt  = (0U == r->mode) ? "P" : ((1U == r->mode) ? "PI" : "PID");
     state_txt = r->manual ? "MAN" : (r->autotune ? "AUTO" : (r->enabled ? "ON" : "OFF"));
-    field_txt = (0U == s_pid_field) ? "KP" : ((1U == s_pid_field) ? "TI" : ((2U == s_pid_field) ? "TD" :
-                ((3U == s_pid_field) ? "HI" : ((4U == s_pid_field) ? "LO" : "MOUT"))));
+    {
+        static char const * const field_names[8] = {"KP", "TI", "TD", "HI", "LO", "MOUT", "SAMP", "PER"};
+
+        field_txt = field_names[(s_pid_field < 8U) ? s_pid_field : 0U];
+    }
     out_txt   = r->manual ? "MAN" : ((1U == r->out_mode) ? "HYST" : "DUTY");
     (void) snprintf(buff, sizeof(buff), "PID%u %s %s PV %u SP %d OUT %d %s",
                     (unsigned int) (sel + 1U), r->enabled ? "EN" : "--", state_txt, (unsigned int) pv,
