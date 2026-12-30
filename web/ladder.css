@@ -100,3 +100,46 @@ main { flex: 1; padding: 10px 12px; min-width: 0; }
   border-top: 1px solid var(--border); background: var(--panel);
   padding: 6px 12px; color: var(--muted); font-size: 12px;
 }
+
+/* --- GX-Works2-style ladder dressing --- */
+#grid { position: relative; }
+#grid::before {
+  content: ""; position: absolute; left: 40px; top: 12px; bottom: 12px; width: 3px;
+  background: #64748b; border-radius: 2px;
+}
+#grid .lrow { grid-template-columns: 30px repeat(4, 1fr); }
+.runglabel {
+  position: relative; z-index: 1; background: var(--panel); color: var(--muted);
+  font-size: 10px; display: flex; align-items: center; justify-content: center;
+}
+.sym { overflow: hidden; }
+.sym.nc::after {
+  content: ""; position: absolute; left: 1px; right: 1px; top: 50%; height: 2px;
+  background: var(--on); transform: rotate(-24deg);
+}
+.cellcomment {
+  position: absolute; bottom: 1px; left: 0; right: 0; text-align: center;
+  font-size: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  pointer-events: none;
+}
+.rowcomment { margin: 0 0 6px 44px; }
+.rowcomment input {
+  width: 62%; background: transparent; border: none; border-bottom: 1px dashed var(--border);
+  color: var(--muted); font-size: 11px; padding: 1px 2px;
+}
+.cell.xref .sym { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+#grid.zoom-s .cell { height: 26px; }
+#grid.zoom-l .cell { height: 46px; }
+#grid.zoom-l .cell .sym { font-size: 16px; }
+#watchPanel { margin-top: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); padding: 8px 10px; }
+.watchGroup { display: inline-flex; flex-wrap: wrap; gap: 2px; align-items: center; margin: 2px 12px 2px 0; }
+.watchTitle { color: var(--muted); width: 14px; font-family: Consolas, monospace; }
+.watchCell {
+  min-width: 32px; padding: 2px 4px; font-size: 10px; font-family: Consolas, monospace; text-align: center;
+}
+.watchCell.on { background: #3a2a12; border-color: var(--on); color: var(--on); }
+.watchCell.xref { outline: 2px solid var(--accent); }
+#pageComment {
+  background: #1e293b; color: var(--text); border: 1px solid var(--border);
+  border-radius: 4px; padding: 4px 8px; font-size: 12px;
+}

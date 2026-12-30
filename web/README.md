@@ -27,6 +27,11 @@ The virtual transport works in any modern browser.
 4. **Upload from board**: reads all pages back with `LR`.
 5. **Monitor**: polls contact/coil states (`CR`) and highlights energized elements.
 
+Extras beyond the basic editor: per-cell and per-rung comments (local only, double-click a cell),
+a device watch table with live values and click-to-write for I/Q/M, cross-reference
+(click a watch device to highlight every use), simulator inputs I1?I12, keyboard
+palette shortcuts (type letter / number / N for NC / Enter to apply), and ladder zoom.
+
 Projects save/load as JSON (`smart_relay_ladder.json`) and autosave to
 browser localStorage.
 

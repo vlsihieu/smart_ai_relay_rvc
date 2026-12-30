@@ -30,7 +30,7 @@ function defaultPage() {
     for (let c = 0; c < COLS; c++) row.push(openElem());
     rows.push(row);
   }
-  return { rows: rows, outputs: [null, null, null, null] };
+  return { rows: rows, outputs: [null, null, null, null], comment: "", rowComments: ["", "", ""], comments: {} };
 }
 
 function defaultProject() {
@@ -503,6 +503,7 @@ if (typeof document !== "undefined") {
     simDev: null,
     monitorTimer: null,
     monitorState: { inputs: new Array(12).fill(false), relays: new Array(8).fill(false), m: new Array(15).fill(false), fb: { T: {}, C: {}, R: {}, G: {} } },
+    xrefDev: null,
   };
 
   function log(msg, cls) {
@@ -540,18 +541,141 @@ if (typeof document !== "undefined") {
         ui.selPage = i;
         ui.selCell = { type: "in", row: 0, col: 0 };
         renderPageList(); renderGrid(); renderSelInfo();
+        $("pageComment").value = ui.project.pages[i].comment || "";
       });
       host.appendChild(b);
+    });
+  }
+
+  function ensurePageMeta(page) {
+    if (!page.comments) page.comments = {};
+    if (!Array.isArray(page.rowComments)) page.rowComments = ["", "", ""];
+    if (typeof page.comment !== "string") page.comment = "";
+    return page;
+  }
+
+  function syncPaletteUI() {
+    document.querySelectorAll("#typeGroup button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.ty === ui.palette.ty && !ui.palette.special);
+    });
+    document.querySelectorAll("#numGroup button").forEach(function (b) {
+      b.classList.toggle("active", Number(b.dataset.num) === ui.palette.num && !ui.palette.special);
+    });
+    $("btnNc").classList.toggle("active", ui.palette.nc);
+    $("btnNc").setAttribute("aria-pressed", String(ui.palette.nc));
+    $("btnShort").classList.toggle("active", ui.palette.special === "short");
+    $("btnOpenCell").classList.toggle("active", ui.palette.special === "open");
+  }
+
+  function watchValue(ty, num) {
+    const st = (ui.virtual && ui.simDev)
+      ? { inputs: ui.simDev.inputs, relays: ui.simDev.relays, m: ui.simDev.m, fb: ui.simDev.fb }
+      : ui.monitorState;
+    if (ty === "I") return !!(st.inputs && st.inputs[num - 1]);
+    if (ty === "Q") return !!(st.relays && st.relays[num - 1]);
+    if (ty === "M") return !!(st.m && st.m[num - 1]);
+    return !!(st.fb && st.fb[ty] && st.fb[ty][num]);
+  }
+
+  function renderWatch() {
+    document.querySelectorAll("#watchGrid .watchCell").forEach(function (b) {
+      const ty = b.dataset.ty;
+      const num = Number(b.dataset.num);
+      b.classList.toggle("on", watchValue(ty, num));
+      b.classList.toggle("xref", !!(ui.xrefDev && ui.xrefDev.ty === ty && ui.xrefDev.num === num));
+    });
+  }
+
+  function applyXref() {
+    document.querySelectorAll("#grid .cell").forEach(function (c) { c.classList.remove("xref"); });
+    renderWatch();
+    if (!ui.xrefDev) return;
+    const ty = ui.xrefDev.ty;
+    const num = ui.xrefDev.num;
+    document.querySelectorAll("#grid .cell").forEach(function (cell) {
+      const page = ui.project.pages[ui.selPage];
+      let e = null;
+      if (cell.dataset.kind === "in") e = page.rows[Number(cell.dataset.row)][Number(cell.dataset.col)];
+      else e = page.outputs[Number(cell.dataset.idx)];
+      const match = e && e.kind === "contact" && e.ty === ty && e.num === num;
+      const matchOut = e && cell.dataset.kind === "out" && e.ty === ty && e.num === num;
+      if (match || matchOut) cell.classList.add("xref");
+    });
+    const locs = [];
+    ui.project.pages.forEach(function (pg, pi) {
+      pg.rows.forEach(function (row, r) {
+        row.forEach(function (e, c) {
+          if (e && e.kind === "contact" && e.ty === ty && e.num === num) locs.push("PG" + (pi + 1) + " r" + (r + 1) + "c" + (c + 1));
+        });
+      });
+      pg.outputs.forEach(function (o, oi) {
+        if (o && o.ty === ty && o.num === num) locs.push("PG" + (pi + 1) + " out" + (oi + 1));
+      });
+    });
+    log("XRef " + ty + num + ": " + (locs.length ? locs.join(", ") : "not used"));
+  }
+
+  async function watchClick(ty, num) {
+    ui.xrefDev = { ty: ty, num: num };
+    applyXref();
+    if (ui.virtual && ui.simDev && ty === "I") {
+      ui.simDev.inputs[num - 1] = !ui.simDev.inputs[num - 1];
+      simComputeRelays(ui.simDev);
+      renderSimbar(); applyMonitorHighlights(); renderWatch();
+      return;
+    }
+    if (!ui.virtual && ui.client && (ty === "I" || ty === "Q" || ty === "M")) {
+      try {
+        const cur = watchValue(ty, num);
+        await ui.client.request("CW" + ty + num.toString(16).toUpperCase().padStart(2, "0") + (cur ? "0" : "1"));
+        log("CW " + ty + num + " -> " + (cur ? "0 (off)" : "1 (on)"), "ok");
+        monitorTick();
+      } catch (e) {
+        log("CW failed: " + (e && e.genieError ? "GENIE error " + e.genieError : String(e)), "err");
+      }
+    }
+  }
+
+  function buildWatch() {
+    const host = $("watchGrid");
+    if (!host || host.dataset.built) return;
+    host.dataset.built = "1";
+    [["I", 12], ["Q", 8], ["M", 15], ["T", 15], ["C", 8], ["R", 8], ["G", 4]].forEach(function (g) {
+      const ty = g[0];
+      const count = g[1];
+      const grp = document.createElement("div");
+      grp.className = "watchGroup";
+      const t = document.createElement("span");
+      t.className = "watchTitle";
+      t.textContent = ty;
+      grp.appendChild(t);
+      for (let n = 1; n <= count; n++) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "watchCell";
+        b.textContent = ty + n.toString(16).toUpperCase();
+        b.dataset.ty = ty;
+        b.dataset.num = String(n);
+        (function (tty, nn) {
+          b.addEventListener("click", function () { watchClick(tty, nn); });
+        })(ty, n);
+        grp.appendChild(b);
+      }
+      host.appendChild(grp);
     });
   }
 
   function renderGrid() {
     const grid = $("grid");
     grid.innerHTML = "";
-    const page = ui.project.pages[ui.selPage];
+    const page = ensurePageMeta(ui.project.pages[ui.selPage]);
     page.rows.forEach(function (row, r) {
       const rowDiv = document.createElement("div");
       rowDiv.className = "lrow";
+      const rl = document.createElement("div");
+      rl.className = "runglabel";
+      rl.textContent = "R" + (r + 1);
+      rowDiv.appendChild(rl);
       row.forEach(function (e, c) {
         const cell = document.createElement("div");
         cell.className = "cell";
@@ -559,17 +683,43 @@ if (typeof document !== "undefined") {
         if (e.kind === "short") cell.classList.add("short");
         if (ui.selCell && ui.selCell.type === "in" && ui.selCell.row === r && ui.selCell.col === c) cell.classList.add("selected");
         const sym = document.createElement("span");
-        sym.className = "sym";
+        sym.className = "sym" + (e.kind === "contact" && e.nc ? " nc" : "");
         sym.textContent = cellLabel(e);
         cell.appendChild(sym);
+        const cmt = page.comments["r" + r + "c" + c];
+        if (cmt) {
+          const cd = document.createElement("div");
+          cd.className = "cellcomment";
+          cd.textContent = cmt;
+          cell.appendChild(cd);
+        }
         cell.dataset.kind = "in"; cell.dataset.row = String(r); cell.dataset.col = String(c);
         cell.addEventListener("click", function () {
           ui.selCell = { type: "in", row: r, col: c };
           renderGrid(); renderSelInfo();
         });
+        cell.addEventListener("dblclick", function () {
+          const key = "r" + r + "c" + c;
+          const txt = prompt("Comment for this cell (local only, not downloaded):", page.comments[key] || "");
+          if (txt === null) return;
+          if (txt) page.comments[key] = txt; else delete page.comments[key];
+          markDirty(); renderGrid();
+        });
         rowDiv.appendChild(cell);
       });
       grid.appendChild(rowDiv);
+      const rc = document.createElement("div");
+      rc.className = "rowcomment";
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.placeholder = "Rung " + (r + 1) + " comment (local only)";
+      inp.value = page.rowComments[r] || "";
+      inp.addEventListener("change", function () {
+        page.rowComments[r] = inp.value;
+        markDirty();
+      });
+      rc.appendChild(inp);
+      grid.appendChild(rc);
     });
     const outRow = document.createElement("div");
     outRow.className = "outrow";
@@ -581,15 +731,30 @@ if (typeof document !== "undefined") {
       sym.className = "sym";
       sym.textContent = outLabel(o);
       cell.appendChild(sym);
+      const cmt = page.comments["o" + oi];
+      if (cmt) {
+        const cd = document.createElement("div");
+        cd.className = "cellcomment";
+        cd.textContent = cmt;
+        cell.appendChild(cd);
+      }
       cell.dataset.kind = "out"; cell.dataset.idx = String(oi);
       cell.addEventListener("click", function () {
         ui.selCell = { type: "out", idx: oi };
         renderGrid(); renderSelInfo();
       });
+      cell.addEventListener("dblclick", function () {
+        const key = "o" + oi;
+        const txt = prompt("Comment for this output (local only, not downloaded):", page.comments[key] || "");
+        if (txt === null) return;
+        if (txt) page.comments[key] = txt; else delete page.comments[key];
+        markDirty(); renderGrid();
+      });
       outRow.appendChild(cell);
     });
     grid.appendChild(outRow);
     applyMonitorHighlights();
+    applyXref();
   }
 
   function renderSelInfo() {
@@ -626,6 +791,7 @@ if (typeof document !== "undefined") {
 
   function buildPalette() {
     const tg = $("typeGroup");
+    tg.innerHTML = "";
     TY_LIST.forEach(function (ty) {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = ty;
@@ -640,10 +806,12 @@ if (typeof document !== "undefined") {
       tg.appendChild(b);
     });
     const ng = $("numGroup");
+    ng.innerHTML = "";
     NUM_CHARS.split("").forEach(function (ch) {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = ch;
       const n = charToNum(ch);
+      b.dataset.num = String(n);
       if (n === ui.palette.num) b.classList.add("active");
       b.addEventListener("click", function () {
         ui.palette.num = n; ui.palette.special = null;
@@ -678,7 +846,7 @@ if (typeof document !== "undefined") {
     if (!isSim) return;
     const ih = $("simInputs");
     ih.innerHTML = "";
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 12; i++) {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = "I" + (i + 1);
@@ -725,11 +893,16 @@ if (typeof document !== "undefined") {
         const gi = await ui.client.request("CRIFF");
         const gq = await ui.client.request("CRQFF");
         const gm = await ui.client.request("CRMFF");
+        const gt = await ui.client.request("CRTFF");
+        const gc = await ui.client.request("CRCFF");
         for (let i = 0; i < 12; i++) ui.monitorState.inputs[i] = gi[2 + i] === "1";
         for (let i = 0; i < 8; i++) ui.monitorState.relays[i] = gq[2 + i] === "1";
         for (let i = 0; i < 15; i++) ui.monitorState.m[i] = gm[2 + i] === "1";
+        for (let i = 1; i <= 15; i++) ui.monitorState.fb.T[i] = gt[2 + i - 1] === "1";
+        for (let i = 1; i <= 8; i++) ui.monitorState.fb.C[i] = gc[2 + i - 1] === "1";
       }
       applyMonitorHighlights();
+      renderWatch();
     } catch (e) {
       log("monitor error: " + (e && e.genieError ? "GENIE error " + e.genieError : String(e)), "err");
     }
@@ -916,6 +1089,41 @@ if (typeof document !== "undefined") {
       ev.preventDefault();
       ui.selCell = { type: "in", row: row, col: col };
       renderGrid(); renderSelInfo();
+    });
+    buildWatch();
+    renderWatch();
+    $("zoomSel").addEventListener("change", function () {
+      $("grid").className = "zoom-" + this.value;
+      applyMonitorHighlights();
+    });
+    $("pageComment").addEventListener("input", function () {
+      ensurePageMeta(ui.project.pages[ui.selPage]).comment = this.value;
+      markDirty();
+    });
+    document.addEventListener("keydown", function (ev) {
+      const k = ev.key;
+      if (k.length === 1) {
+        const up = k.toUpperCase();
+        if (TY_LIST.indexOf(up) >= 0 && (k === up || k === up.toLowerCase())) {
+          ui.palette.ty = up;
+          ui.palette.special = null;
+          syncPaletteUI();
+          return;
+        }
+        const nn = charToNum(up);
+        if (nn >= 1 && nn <= 15 && /[0-9A-Fa-f]/.test(k)) {
+          ui.palette.num = nn;
+          ui.palette.special = null;
+          syncPaletteUI();
+          return;
+        }
+        if (up === "N") {
+          ui.palette.nc = !ui.palette.nc;
+          syncPaletteUI();
+          return;
+        }
+      }
+      if (k === "Enter" && ui.selCell) applyPaletteToCell();
     });
     log("Editor ready. Connect the virtual board or a USB serial board to download/upload.");
   }

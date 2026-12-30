@@ -53,12 +53,25 @@
         <button id="btnOpenCell" type="button">OPEN</button>
       </div>
       <div class="tgroup" id="numGroup" role="group" aria-label="element number"></div>
+      <div class="tgroup">
+        <input id="pageComment" type="text" placeholder="Page comment (local only)" size="26">
+        <select id="zoomSel" aria-label="Ladder zoom">
+          <option value="s">Zoom S</option>
+          <option value="m" selected>Zoom M</option>
+          <option value="l">Zoom L</option>
+        </select>
+      </div>
       <div class="tgroup self">
         <span id="selInfo">no cell selected</span>
       </div>
     </div>
 
     <div id="grid"></div>
+
+    <div id="watchPanel">
+      <div class="panelTitle">Device watch / monitor (click I/Q/M to write in serial mode, click any device for cross-reference)</div>
+      <div id="watchGrid"></div>
+    </div>
 
     <div id="simbar" hidden>
       <span class="simTitle">Simulator inputs:</span>
