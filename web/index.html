@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Relay Ladder Editor (GENIE PC-LINK)</title>
+<link rel="stylesheet" href="ladder.css">
+</head>
+<body>
+<header>
+  <div class="title">Smart Relay Ladder Editor</div>
+  <div class="subtitle">GENIE-style programming over PC-LINK (USB CDC / RS485)</div>
+  <div class="hgroup">
+    <button id="btnNew" type="button">New</button>
+    <button id="btnOpen" type="button">Open…</button>
+    <input id="fileOpen" type="file" accept=".json,application/json" hidden>
+    <button id="btnSave" type="button">Save</button>
+  </div>
+  <div class="hgroup">
+    <label for="transportSel">Transport</label>
+    <select id="transportSel">
+      <option value="virtual" selected>Virtual board (simulator)</option>
+      <option value="serial">USB serial (WebSerial)</option>
+    </select>
+    <button id="btnConnect" type="button">Connect</button>
+    <span id="connDot" class="dot off" title="connection state"></span>
+    <span id="connText">disconnected</span>
+  </div>
+  <div class="hgroup">
+    <button id="btnDownload" type="button">Download to board</button>
+    <button id="btnUpload" type="button">Upload from board</button>
+    <button id="btnMonitor" type="button" aria-pressed="false">Monitor</button>
+  </div>
+</header>
+
+<div id="app">
+  <aside id="pagesPanel">
+    <div class="panelTitle">Ladder pages</div>
+    <div id="pageList"></div>
+    <div class="help">
+      Click a cell, then pick a type / number on the palette (or SHORT / OPEN).
+      Lowercase type letters are NC contacts. Outputs accept Q/M coils only.
+      Rows are AND-ed, rows are OR-ed into the page result (firmware phase-1 semantics).
+    </div>
+  </aside>
+
+  <main>
+    <div id="toolbar">
+      <div class="tgroup" id="typeGroup" role="group" aria-label="element type"></div>
+      <div class="tgroup">
+        <button id="btnNc" type="button" aria-pressed="false">NC</button>
+        <button id="btnShort" type="button">SHORT</button>
+        <button id="btnOpenCell" type="button">OPEN</button>
+      </div>
+      <div class="tgroup" id="numGroup" role="group" aria-label="element number"></div>
+      <div class="tgroup self">
+        <span id="selInfo">no cell selected</span>
+      </div>
+    </div>
+
+    <div id="grid"></div>
+
+    <div id="simbar" hidden>
+      <span class="simTitle">Simulator inputs:</span>
+      <span id="simInputs"></span>
+      <span class="simTitle">Relays:</span>
+      <span id="simRelays"></span>
+    </div>
+
+    <div id="log" aria-live="polite"></div>
+  </main>
+</div>
+
+<footer id="statusbar">
+  <span id="statusText">Ready.</span>
+  <span id="editHint">Tip: use the Virtual board transport to try downloads without hardware.</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

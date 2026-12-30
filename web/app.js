@@ -1,0 +1,935 @@
+"use strict";
+/*
+ * Smart Relay Ladder Editor (GENIE PC-LINK)
+ *
+ * GX-Works2-style ladder programming for the Smart AI Relay board:
+ *  - 15 GENIE ladder pages, each 3 rows x 4 contact elements + 4 output coils (35-char element block)
+ *  - compile/download via GENIE PC-LINK frames (STX ?COMMAND CS(H)CS(L) ETX, checksum incl. STX)
+ *  - upload (LR), monitor (CR), and a built-in virtual board simulator for bench testing
+ * Pure logic (compile/parse/validate/eval, frame codec) is DOM-free and unit-testable under Node.
+ */
+
+const PAGE_COUNT = 15;
+const ROWS = 3;
+const COLS = 4;
+const OUTS = 4;
+const ELEM_LEN = 35;
+const TY_LIST = ["I", "Q", "M", "T", "C", "R", "G"];
+const NUM_CHARS = "123456789ABCDEF";
+
+/* ---------------- pure model ---------------- */
+
+function openElem() { return { kind: "open" }; }
+function shortElem() { return { kind: "short" }; }
+function contactElem(ty, num, nc) { return { kind: "contact", ty: ty, num: num, nc: !!nc }; }
+
+function defaultPage() {
+  const rows = [];
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) row.push(openElem());
+    rows.push(row);
+  }
+  return { rows: rows, outputs: [null, null, null, null] };
+}
+
+function defaultProject() {
+  const pages = [];
+  for (let i = 0; i < PAGE_COUNT; i++) pages.push(defaultPage());
+  return { version: 1, pages: pages };
+}
+
+function numToChar(n) {
+  return (n >= 1 && n <= 9) ? String(n) : (n >= 10 && n <= 15) ? String.fromCharCode(55 + n) : " ";
+}
+
+function charToNum(ch) {
+  if (ch >= "1" && ch <= "9") return ch.charCodeAt(0) - 48;
+  if (ch >= "A" && ch <= "F") return ch.charCodeAt(0) - 55;
+  return 0;
+}
+
+function elemToChars(e) {
+  if (!e || e.kind === "open") return "  ";
+  if (e.kind === "short") return "--";
+  const ty = e.nc ? e.ty.toLowerCase() : e.ty.toUpperCase();
+  return ty + numToChar(e.num);
+}
+
+function compilePage(page) {
+  let s = "";
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) s += elemToChars(page.rows[r][c]);
+    s += "0"; /* V digit: firmware phase-1 evaluates rows OR-ed; V link encoding is future work */
+  }
+  for (let o = 0; o < OUTS; o++) {
+    const out = page.outputs[o];
+    s += out ? (out.ty.toUpperCase() + numToChar(out.num)) : "O ";
+  }
+  return s; /* exactly 35 chars */
+}
+
+function parsePage(str) {
+  if (typeof str !== "string" || str.length !== ELEM_LEN) {
+    throw new Error("ladder page block must be " + ELEM_LEN + " chars");
+  }
+  const page = defaultPage();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const pos = r * 9 + c * 2;
+      const ty = str[pos];
+      const nm = str[pos + 1];
+      if (ty === " " && nm === " ") { page.rows[r][c] = openElem(); continue; }
+      if (ty === "-") { page.rows[r][c] = shortElem(); continue; }
+      const nc = (ty >= "a" && ty <= "z");
+      page.rows[r][c] = contactElem(ty.toUpperCase(), charToNum(nm), nc);
+    }
+  }
+  for (let o = 0; o < OUTS; o++) {
+    const ty = str[27 + o * 2];
+    const nm = str[27 + o * 2 + 1];
+    page.outputs[o] = (ty === "O") ? null : { ty: ty.toUpperCase(), num: charToNum(nm) };
+  }
+  return page;
+}
+
+function validateProject(project) {
+  const errors = [];
+  if (!project || !Array.isArray(project.pages) || project.pages.length !== PAGE_COUNT) {
+    errors.push("project must contain exactly " + PAGE_COUNT + " pages");
+    return errors;
+  }
+  project.pages.forEach(function (page, pi) {
+    const pg = "PG" + (pi + 1);
+    if (!page || !Array.isArray(page.rows) || page.rows.length !== ROWS ||
+        !Array.isArray(page.outputs) || page.outputs.length !== OUTS) {
+      errors.push(pg + ": malformed page structure");
+      return;
+    }
+    page.rows.forEach(function (row, r) {
+      if (!Array.isArray(row) || row.length !== COLS) { errors.push(pg + " row " + (r + 1) + ": needs " + COLS + " elements"); return; }
+      row.forEach(function (e, c) {
+        const where = pg + " r" + (r + 1) + "c" + (c + 1);
+        if (!e || e.kind === "open" || e.kind === "short") return;
+        if (e.kind !== "contact") { errors.push(where + ": unknown element kind"); return; }
+        if (TY_LIST.indexOf(e.ty) < 0) errors.push(where + ": type must be one of " + TY_LIST.join("/"));
+        if (!(e.num >= 1 && e.num <= 15)) errors.push(where + ": number must be 1..15");
+      });
+    });
+    page.outputs.forEach(function (out, o) {
+      if (out === null) return;
+      if (out.ty !== "Q" && out.ty !== "M") errors.push(pg + " out" + (o + 1) + ": only Q/M coils are executable (firmware phase 1)");
+      if (!(out.num >= 1 && out.num <= 15)) errors.push(pg + " out" + (o + 1) + ": number must be 1..15");
+    });
+  });
+  return errors;
+}
+
+/* Mirror of the firmware ladder evaluation (engine_evaluate_ladder, phase-1 semantics). */
+function contactState(e, state) {
+  if (!e || e.kind === "open") return false;
+  if (e.kind === "short") return true;
+  let on = false;
+  if (e.ty === "I") on = !!(state.inputs && state.inputs[e.num - 1]);
+  else if (e.ty === "Q") on = !!(state.relays && state.relays[e.num - 1]);
+  else if (e.ty === "M") on = !!(state.m && state.m[e.num - 1]);
+  else if (state.fb && state.fb[e.ty]) on = state.fb[e.ty][e.num] === true;
+  return e.nc ? !on : on;
+}
+
+function evalPage(page, state) {
+  const cells = [];
+  let result = false;
+  let qmask = 0;
+  const mUpdates = {};
+  for (let r = 0; r < ROWS; r++) {
+    const rowCells = [];
+    let rowOk = true;
+    for (let c = 0; c < COLS; c++) {
+      const v = contactState(page.rows[r][c], state);
+      rowCells.push(v);
+      if (!v) rowOk = false;
+    }
+    cells.push(rowCells);
+    if (rowOk) result = true;
+  }
+  const outputsOn = [];
+  page.outputs.forEach(function (out, o) {
+    const on = !!out && result;
+    outputsOn.push(on);
+    if (on && out.ty === "Q" && out.num >= 1 && out.num <= 8) qmask |= (1 << (out.num - 1));
+    if (out && out.ty === "M" && out.num >= 1 && out.num <= 15) mUpdates[out.num] = result;
+  });
+  return { result: result, qmask: qmask, mUpdates: mUpdates, cells: cells, outputsOn: outputsOn };
+}
+
+/* ---------------- GENIE frame codec ---------------- */
+
+function checksumOf(bytes) {
+  let sum = 0;
+  for (let i = 0; i < bytes.length; i++) sum += bytes[i];
+  return sum & 0xFF;
+}
+
+function buildFrameBytes(prefix, body) {
+  const byteArr = [0x02];
+  const pushStr = function (s) { for (let i = 0; i < s.length; i++) byteArr.push(s.charCodeAt(i) & 0xFF); };
+  pushStr(prefix);
+  pushStr(body);
+  const cs = checksumOf(byteArr).toString(16).toUpperCase().padStart(2, "0");
+  pushStr(cs);
+  byteArr.push(0x03);
+  return new Uint8Array(byteArr);
+}
+
+/* Split a byte stream into validated GENIE payloads (strings w/o STX/CS/ETX). */
+function parseFramesFromBuffer(buf) {
+  const payloads = [];
+  let rest = buf;
+  for (;;) {
+    const stx = rest.indexOf(0x02);
+    if (stx < 0) { rest = new Uint8Array(0); break; }
+    if (stx > 0) rest = rest.slice(stx);
+    const etx = rest.indexOf(0x03);
+    if (etx < 0) break; /* incomplete: keep rest */
+    const frame = rest.slice(0, etx + 1);
+    rest = rest.slice(etx + 1);
+    if (frame.length < 5) continue; /* STX + at least 1 payload + 2 CS + ETX */
+    const body = frame.slice(1, frame.length - 3);
+    const csText = String.fromCharCode(frame[frame.length - 3], frame[frame.length - 2]);
+    const expect = checksumOf(frame.slice(0, frame.length - 3));
+    if (parseInt(csText, 16) !== expect) continue; /* bad checksum: drop like firmware */
+    let s = "";
+    body.forEach(function (b) { s += String.fromCharCode(b); });
+    payloads.push(s);
+  }
+  return { payloads: payloads, rest: rest };
+}
+
+/* ---------------- virtual board simulator ---------------- */
+
+const SIM_FB_LEN = { T: 8, C: 8, R: 10, G: 6 };
+const SIM_BR_LEN = { T: 5, C: 5, R: 4, G: 8 };
+const SIM_CR_COUNT = { T: 15, M: 15, G: 4, I: 12, C: 8, R: 8, Q: 8 };
+
+function createVirtualDevice() {
+  const dev = {
+    pages: [], inputs: new Array(12).fill(false), relays: new Array(8).fill(false),
+    m: new Array(15).fill(false), fb: { T: {}, C: {}, R: {}, G: {} }, fbstore: {},
+    bw: {}, analog: 0, analogValid: false, running: false, points: 2,
+  };
+  for (let i = 0; i < PAGE_COUNT; i++) dev.pages.push(compilePage(defaultPage()));
+  return dev;
+}
+
+function simComputeRelays(dev) {
+  let qmask = 0;
+  const state = { inputs: dev.inputs, relays: dev.relays, m: dev.m, fb: dev.fb };
+  dev.pages.forEach(function (pg) {
+    try {
+      const r = evalPage(parsePage(pg), state);
+      qmask |= r.qmask;
+      Object.keys(r.mUpdates).forEach(function (k) { dev.m[Number(k) - 1] = r.mUpdates[k]; });
+    } catch (e) { /* invalid stored page: contributes nothing */ }
+  });
+  for (let i = 0; i < 8; i++) dev.relays[i] = (qmask & (1 << i)) !== 0;
+  return qmask;
+}
+
+function simContactChar(dev, ty, num) {
+  let on = false;
+  if (ty === "I") on = num >= 1 && num <= 12 ? dev.inputs[num - 1] : false;
+  else if (ty === "Q") { simComputeRelays(dev); on = num >= 1 && num <= 8 ? dev.relays[num - 1] : false; }
+  else if (ty === "M") on = num >= 1 && num <= 15 ? dev.m[num - 1] : false;
+  else if (dev.fb[ty]) on = dev.fb[ty][num] === true;
+  return on ? "1" : "0";
+}
+
+function simValidateElemBlock(s) {
+  if (s.length !== ELEM_LEN) return false;
+  const tyOk = function (c) { return "TCGR IQM-".indexOf(c) >= 0 || (c >= "a" && c <= "z" && "tcrgiqm".indexOf(c) >= 0); };
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const ty = s[r * 9 + c * 2];
+      const nm = s[r * 9 + c * 2 + 1];
+      if (!tyOk(ty)) return false;
+      if (!(nm === " " || nm === "-" || (nm >= "1" && nm <= "9") || (nm >= "A" && nm <= "F"))) return false;
+    }
+    if (!/^[0-9A-F]$/.test(s[r * 9 + 8])) return false;
+  }
+  return true;
+}
+
+function handleVirtual(dev, payload) {
+  /* returns response body (without prefix) or {error: codeChar} */
+  const err = function (c) { return { error: c }; };
+  if (!payload || payload[0] !== "?") return null;
+  const body = payload.slice(1);
+  const cmd = body.slice(0, 2);
+  const args = body.slice(2);
+  const guard = function () { return dev.running ? err("2") : null; };
+
+  switch (cmd) {
+    case "MR":
+      if (args.length !== 0) return err("1");
+      return { body: "MR" + (dev.running ? "1" : "0") + "01" + String(dev.points) + "1" };
+    case "ST": dev.running = false; return { body: "ST" };
+    case "RU": dev.running = true; return { body: "RU" };
+    case "CL": {
+      const g = guard(); if (g) return g;
+      const d = createVirtualDevice();
+      dev.pages = d.pages; dev.m = d.m; dev.fb = d.fb; dev.fbstore = d.fbstore; dev.bw = {};
+      simComputeRelays(dev);
+      return { body: "CL" };
+    }
+    case "FC": {
+      const g = guard(); if (g) return g;
+      if (args.length !== 1) return err("1");
+      if (args === "1") return { body: "FC1" };
+      if (args === "2") return { body: "FC210" };
+      return err("4");
+    }
+    case "MW":
+      if (args.length !== 1) return err("1");
+      if (args !== "1" && args !== "2") return err("4");
+      dev.points = Number(args);
+      return { body: "MW" + args };
+    case "PA":
+      if (args === "0") return { body: "PA0" + (dev.password || "0000") + (dev.password ? "1" : "0") };
+      if (args.length === 5 && args[0] === "1" && /^[0-9]{4}$/.test(args.slice(1))) {
+        dev.password = args.slice(1);
+        return { body: "PA11" };
+      }
+      return (args.length === 1 || args.length === 5) ? err("4") : err("1");
+    case "LR": {
+      if (args.length !== 2) return err("1");
+      const pg = parseInt(args, 16);
+      if (!(pg >= 1 && pg <= PAGE_COUNT)) return err("4");
+      return { body: "LR" + args + dev.pages[pg - 1] };
+    }
+    case "LW": {
+      const g = guard(); if (g) return g;
+      if (args.length !== 2 + ELEM_LEN) return err("1");
+      const pg = parseInt(args.slice(0, 2), 16);
+      if (!(pg >= 1 && pg <= PAGE_COUNT)) return err("4");
+      if (!simValidateElemBlock(args.slice(2))) return err("4");
+      dev.pages[pg - 1] = args.slice(2);
+      simComputeRelays(dev);
+      return { body: "LW" + args.slice(0, 2) };
+    }
+    case "CR": {
+      if (args.length !== 3) return err("1");
+      const ty = args[0];
+      if (TY_LIST.indexOf(ty) < 0) return err("4");
+      if (args.slice(1) === "FF") {
+        let s = "";
+        for (let n = 1; n <= SIM_CR_COUNT[ty]; n++) s += simContactChar(dev, ty, n);
+        return { body: "CR" + s };
+      }
+      const num = parseInt(args.slice(1), 16);
+      if (!(num >= 1 && num <= 15)) return err("4");
+      return { body: "CR" + simContactChar(dev, ty, num) };
+    }
+    case "CW": {
+      if (args.length !== 4) return err("1");
+      const ty = args[0];
+      const num = parseInt(args.slice(1, 3), 16);
+      if (TY_LIST.indexOf(ty) < 0 || ty === "G" || !(num >= 1 && num <= 15) ||
+          (args[3] !== "0" && args[3] !== "1")) return err("4");
+      if (ty === "Q" && num <= 8) dev.relays[num - 1] = (args[3] === "1");
+      return { body: "CW" };
+    }
+    case "BR": {
+      if (args.length !== 3) return err("1");
+      const ty = args[0];
+      const num = parseInt(args.slice(1), 16);
+      if (TY_LIST.indexOf(ty) < 0 || !(num >= 1 && num <= 15)) return err("4");
+      if (ty === "G") {
+        return { body: "BR" + (dev.analogValid ? dev.analog.toString(16).toUpperCase().padStart(8, "0") : "00000000") };
+      }
+      const stored = dev.bw[ty + num] || "";
+      const len = SIM_BR_LEN[ty] || 5;
+      return { body: "BR" + (stored + "00000000").slice(0, len) };
+    }
+    case "BW": {
+      if (args.length < 3) return err("1");
+      const ty = args[0];
+      const num = parseInt(args.slice(1, 3), 16);
+      if (TY_LIST.indexOf(ty) < 0 || !(num >= 1 && num <= 15)) return err("4");
+      if (args.length !== 3 + 5) return err("1");
+      const content = args.slice(3);
+      if (!/^[0-9A-F]{5}$/.test(content)) return err("4");
+      if (ty === "G") {
+        dev.analog = Math.min(4000, parseInt(content, 16));
+        dev.analogValid = true;
+        if (!dev.fb.G) dev.fb.G = {};
+        dev.fb.G[num] = dev.analog > 0;
+      } else {
+        dev.bw[ty + num] = content;
+        if (ty === "T" || ty === "C") dev.fb[ty][num] = content !== "00000";
+      }
+      return { body: "BW" };
+    }
+    case "FR": {
+      if (args.length !== 3) return err("1");
+      const ty = args[0];
+      const num = parseInt(args.slice(1), 16);
+      if (["T", "C", "R", "G"].indexOf(ty) < 0 || !(num >= 1 && num <= 15)) return err("4");
+      const len = SIM_FB_LEN[ty] || 8;
+      return { body: "FR" + (dev.fbstore[ty + num] || "0".repeat(len)) };
+    }
+    case "FW": {
+      const g = guard(); if (g) return g;
+      if (args.length < 3) return err("1");
+      const ty = args[0];
+      const num = parseInt(args.slice(1, 3), 16);
+      if (["T", "C", "R", "G"].indexOf(ty) < 0 || !(num >= 1 && num <= 15)) return err("4");
+      if (args.length !== 3 + (SIM_FB_LEN[ty] || 8)) return err("1");
+      dev.fbstore[ty + num] = args.slice(3);
+      return { body: "FW" + args.slice(0, 3) };
+    }
+    default:
+      return err("1");
+  }
+}
+
+/* ---------------- transports + client ---------------- */
+
+class GenieClient {
+  constructor(transport) {
+    this.transport = transport;
+    this.buffer = new Uint8Array(0);
+    this.pending = null;
+    this.chain = Promise.resolve();
+    transport.onData = (chunk) => this._onBytes(chunk);
+  }
+  _onBytes(chunk) {
+    const merged = new Uint8Array(this.buffer.length + chunk.length);
+    merged.set(this.buffer); merged.set(chunk, this.buffer.length);
+    const parsed = parseFramesFromBuffer(merged);
+    this.buffer = parsed.rest;
+    parsed.payloads.forEach((p) => {
+      if (!this.pending) return;
+      const res = this.pending;
+      if (p[0] === "#") { this.pending = null; res.resolve(p.slice(1)); }
+      else if (p[0] === "%") { this.pending = null; res.reject({ genieError: p[1] || "?" }); }
+    });
+  }
+  request(body) {
+    const run = () => this._requestWithRetry(body);
+    const result = this.chain.then(run, run);
+    this.chain = result.then(() => undefined, () => undefined);
+    return result;
+  }
+  async _requestWithRetry(body) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this._attempt(body);
+      } catch (e) {
+        lastErr = e;
+        if (e && e.genieError) throw e; /* device answered with an error frame: do not retry */
+      }
+    }
+    throw lastErr || new Error("timeout");
+  }
+  _attempt(body) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending && this.pending.resolve === resolve) this.pending = null;
+        reject(new Error("timeout"));
+      }, 400);
+      this.pending = {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      };
+      this.transport.send(buildFrameBytes("?", body));
+    });
+  }
+}
+
+class VirtualTransport {
+  constructor(dev) { this.dev = dev; this.onData = null; }
+  send(bytes) {
+    const parsed = parseFramesFromBuffer(bytes);
+    parsed.payloads.forEach((payload) => {
+      const r = handleVirtual(this.dev, payload);
+      if (!r) return;
+      const frame = r.error ? buildFrameBytes("%", r.error) : buildFrameBytes("#", r.body);
+      const self = this;
+      setTimeout(() => { if (self.onData) self.onData(frame); }, 2);
+    });
+  }
+  async close() { /* nothing to close */ }
+}
+
+class WebSerialTransport {
+  async connect() {
+    if (!("serial" in navigator)) throw new Error("WebSerial is not available (use Chrome/Edge over localhost or HTTPS)");
+    this.port = await navigator.serial.requestPort();
+    await this.port.open({ baudRate: 19200 });
+    this.writer = this.port.writable.getWriter();
+    const reader = this.port.readable.getReader();
+    this._reader = reader;
+    (async () => {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && this.onData) this.onData(value);
+      }
+    })().catch(() => undefined);
+  }
+  send(bytes) { return this.writer.write(bytes); }
+  async close() {
+    try { this._reader.releaseLock(); } catch (e) { /* ignore */ }
+    try { await this.writer.releaseLock(); } catch (e) { /* ignore */ }
+    if (this.port) await this.port.close();
+  }
+}
+
+/* ---------------- browser UI ---------------- */
+
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    project: defaultProject(),
+    selPage: 0,
+    selCell: { type: "in", row: 0, col: 0 },
+    palette: { ty: "I", nc: false, num: 1 },
+    dirty: new Set(),
+    client: null,
+    transport: null,
+    virtual: false,
+    simDev: null,
+    monitorTimer: null,
+    monitorState: { inputs: new Array(12).fill(false), relays: new Array(8).fill(false), m: new Array(15).fill(false), fb: { T: {}, C: {}, R: {}, G: {} } },
+  };
+
+  function log(msg, cls) {
+    const el = $("log");
+    const div = document.createElement("div");
+    if (cls) div.className = cls;
+    div.textContent = new Date().toLocaleTimeString() + "  " + msg;
+    el.appendChild(div);
+    el.scrollTop = el.scrollHeight;
+  }
+  function setStatus(msg) { $("statusText").textContent = msg; }
+  function markDirty() {
+    ui.dirty.add(ui.selPage);
+    try { localStorage.setItem("smartrelay_ladder_project_v1", JSON.stringify(ui.project)); } catch (e) { /* storage unavailable */ }
+    renderPageList();
+  }
+
+  function cellLabel(e) {
+    if (!e || e.kind === "open") return "( )";
+    if (e.kind === "short") return "---";
+    return (e.nc ? "/" : "") + e.ty + e.num.toString(16).toUpperCase();
+  }
+  function outLabel(o) { return o ? "(" + o.ty + o.num.toString(16).toUpperCase() + ")" : "( )"; }
+
+  function renderPageList() {
+    const host = $("pageList");
+    host.innerHTML = "";
+    ui.project.pages.forEach(function (_pg, i) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "PG" + String(i + 1).padStart(2, "0");
+      if (i === ui.selPage) b.className = "active";
+      if (ui.dirty.has(i)) b.classList.add("dirty");
+      b.addEventListener("click", function () {
+        ui.selPage = i;
+        ui.selCell = { type: "in", row: 0, col: 0 };
+        renderPageList(); renderGrid(); renderSelInfo();
+      });
+      host.appendChild(b);
+    });
+  }
+
+  function renderGrid() {
+    const grid = $("grid");
+    grid.innerHTML = "";
+    const page = ui.project.pages[ui.selPage];
+    page.rows.forEach(function (row, r) {
+      const rowDiv = document.createElement("div");
+      rowDiv.className = "lrow";
+      row.forEach(function (e, c) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        if (e.kind === "open") cell.classList.add("open");
+        if (e.kind === "short") cell.classList.add("short");
+        if (ui.selCell && ui.selCell.type === "in" && ui.selCell.row === r && ui.selCell.col === c) cell.classList.add("selected");
+        const sym = document.createElement("span");
+        sym.className = "sym";
+        sym.textContent = cellLabel(e);
+        cell.appendChild(sym);
+        cell.dataset.kind = "in"; cell.dataset.row = String(r); cell.dataset.col = String(c);
+        cell.addEventListener("click", function () {
+          ui.selCell = { type: "in", row: r, col: c };
+          renderGrid(); renderSelInfo();
+        });
+        rowDiv.appendChild(cell);
+      });
+      grid.appendChild(rowDiv);
+    });
+    const outRow = document.createElement("div");
+    outRow.className = "outrow";
+    page.outputs.forEach(function (o, oi) {
+      const cell = document.createElement("div");
+      cell.className = "cell coil";
+      if (ui.selCell && ui.selCell.type === "out" && ui.selCell.idx === oi) cell.classList.add("selected");
+      const sym = document.createElement("span");
+      sym.className = "sym";
+      sym.textContent = outLabel(o);
+      cell.appendChild(sym);
+      cell.dataset.kind = "out"; cell.dataset.idx = String(oi);
+      cell.addEventListener("click", function () {
+        ui.selCell = { type: "out", idx: oi };
+        renderGrid(); renderSelInfo();
+      });
+      outRow.appendChild(cell);
+    });
+    grid.appendChild(outRow);
+    applyMonitorHighlights();
+  }
+
+  function renderSelInfo() {
+    const el = $("selInfo");
+    if (!ui.selCell) { el.textContent = "no cell selected"; return; }
+    if (ui.selCell.type === "in") {
+      el.textContent = "PG" + (ui.selPage + 1) + " row " + (ui.selCell.row + 1) + " col " + (ui.selCell.col + 1) +
+        " : " + cellLabel(ui.project.pages[ui.selPage].rows[ui.selCell.row][ui.selCell.col]);
+    } else {
+      el.textContent = "PG" + (ui.selPage + 1) + " output " + (ui.selCell.idx + 1) +
+        " : " + outLabel(ui.project.pages[ui.selPage].outputs[ui.selCell.idx]);
+    }
+  }
+
+  function applyPaletteToCell() {
+    if (!ui.selCell) { log("Select a cell first."); return; }
+    const page = ui.project.pages[ui.selPage];
+    const p = ui.palette;
+    if (ui.selCell.type === "in") {
+      if (p.special === "open") page.rows[ui.selCell.row][ui.selCell.col] = openElem();
+      else if (p.special === "short") page.rows[ui.selCell.row][ui.selCell.col] = shortElem();
+      else page.rows[ui.selCell.row][ui.selCell.col] = contactElem(p.ty, p.num, p.nc);
+    } else {
+      if (p.special === "open") page.outputs[ui.selCell.idx] = null;
+      else if (p.special === "short") { log("SHORT is not a valid output element.", "err"); return; }
+      else {
+        if (p.ty !== "Q" && p.ty !== "M") { log("Outputs accept Q/M coils only (palette type " + p.ty + " ignored).", "err"); return; }
+        page.outputs[ui.selCell.idx] = { ty: p.ty, num: p.num };
+      }
+    }
+    markDirty();
+    renderGrid(); renderSelInfo();
+  }
+
+  function buildPalette() {
+    const tg = $("typeGroup");
+    TY_LIST.forEach(function (ty) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = ty;
+      b.dataset.ty = ty;
+      if (ty === ui.palette.ty) b.classList.add("active");
+      b.addEventListener("click", function () {
+        ui.palette.ty = ty; ui.palette.special = null;
+        tg.querySelectorAll("button").forEach(function (x) { x.classList.toggle("active", x === b); });
+        $("btnShort").classList.remove("active"); $("btnOpenCell").classList.remove("active");
+        applyPaletteToCell();
+      });
+      tg.appendChild(b);
+    });
+    const ng = $("numGroup");
+    NUM_CHARS.split("").forEach(function (ch) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = ch;
+      const n = charToNum(ch);
+      if (n === ui.palette.num) b.classList.add("active");
+      b.addEventListener("click", function () {
+        ui.palette.num = n; ui.palette.special = null;
+        ng.querySelectorAll("button").forEach(function (x) { x.classList.toggle("active", x === b); });
+        applyPaletteToCell();
+      });
+      ng.appendChild(b);
+    });
+    $("btnNc").addEventListener("click", function () {
+      ui.palette.nc = !ui.palette.nc;
+      this.classList.toggle("active", ui.palette.nc);
+      this.setAttribute("aria-pressed", String(ui.palette.nc));
+      if (ui.palette.nc) ui.palette.special = null;
+      applyPaletteToCell();
+    });
+    $("btnShort").addEventListener("click", function () {
+      ui.palette.special = "short";
+      this.classList.add("active"); $("btnOpenCell").classList.remove("active");
+      applyPaletteToCell();
+    });
+    $("btnOpenCell").addEventListener("click", function () {
+      ui.palette.special = "open";
+      this.classList.add("active"); $("btnShort").classList.remove("active");
+      applyPaletteToCell();
+    });
+  }
+
+  function renderSimbar() {
+    const bar = $("simbar");
+    const isSim = ui.virtual && ui.simDev;
+    bar.hidden = !isSim;
+    if (!isSim) return;
+    const ih = $("simInputs");
+    ih.innerHTML = "";
+    for (let i = 0; i < 4; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "I" + (i + 1);
+      if (ui.simDev.inputs[i]) b.classList.add("on");
+      const idx = i;
+      b.addEventListener("click", function () {
+        ui.simDev.inputs[idx] = !ui.simDev.inputs[idx];
+        simComputeRelays(ui.simDev);
+        renderSimbar(); applyMonitorHighlights();
+      });
+      ih.appendChild(b);
+    }
+    const rh = $("simRelays");
+    rh.innerHTML = "";
+    for (let i = 0; i < 8; i++) {
+      const s = document.createElement("span");
+      s.textContent = "Q" + (i + 1);
+      if (ui.simDev.relays[i]) s.classList.add("on");
+      rh.appendChild(s);
+    }
+  }
+
+  function applyMonitorHighlights() {
+    const page = ui.project.pages[ui.selPage];
+    const st = ui.virtual && ui.simDev
+      ? { inputs: ui.simDev.inputs, relays: ui.simDev.relays, m: ui.simDev.m, fb: ui.simDev.fb }
+      : ui.monitorState;
+    const r = evalPage(page, st);
+    document.querySelectorAll("#grid .cell").forEach(function (cell) {
+      let on = false;
+      if (cell.dataset.kind === "in") on = r.cells[Number(cell.dataset.row)][Number(cell.dataset.col)];
+      else on = r.outputsOn[Number(cell.dataset.idx)];
+      cell.classList.toggle("energized", on === true);
+    });
+  }
+
+  async function monitorTick() {
+    if (!ui.client || !ui.monitorTimer) return;
+    try {
+      if (ui.virtual) {
+        simComputeRelays(ui.simDev);
+        renderSimbar();
+      } else {
+        const gi = await ui.client.request("CRIFF");
+        const gq = await ui.client.request("CRQFF");
+        const gm = await ui.client.request("CRMFF");
+        for (let i = 0; i < 12; i++) ui.monitorState.inputs[i] = gi[2 + i] === "1";
+        for (let i = 0; i < 8; i++) ui.monitorState.relays[i] = gq[2 + i] === "1";
+        for (let i = 0; i < 15; i++) ui.monitorState.m[i] = gm[2 + i] === "1";
+      }
+      applyMonitorHighlights();
+    } catch (e) {
+      log("monitor error: " + (e && e.genieError ? "GENIE error " + e.genieError : String(e)), "err");
+    }
+  }
+
+  function setConnected(on, text) {
+    $("connDot").classList.toggle("on", on);
+    $("connText").textContent = text;
+    $("btnConnect").textContent = on ? "Disconnect" : "Connect";
+    $("btnDownload").disabled = !on;
+    $("btnUpload").disabled = !on;
+    $("btnMonitor").disabled = !on;
+  }
+
+  async function connectToggle() {
+    if (ui.client) {
+      stopMonitor();
+      if (ui.transport && ui.transport.close) { try { await ui.transport.close(); } catch (e) { /* ignore */ } }
+      ui.client = null; ui.transport = null; ui.virtual = false;
+      setConnected(false, "disconnected");
+      renderSimbar();
+      log("Disconnected.");
+      return;
+    }
+    try {
+      const mode = $("transportSel").value;
+      if (mode === "virtual") {
+        ui.simDev = createVirtualDevice();
+        ui.transport = new VirtualTransport(ui.simDev);
+        ui.virtual = true;
+      } else {
+        ui.transport = new WebSerialTransport();
+        await ui.transport.connect();
+        ui.virtual = false;
+      }
+      ui.client = new GenieClient(ui.transport);
+      setConnected(true, ui.virtual ? "virtual board" : "serial");
+      renderSimbar();
+      const mr = await ui.client.request("MR");
+      log("Connected. MR response: " + mr, "ok");
+      setStatus("Connected (" + (ui.virtual ? "virtual" : "serial") + ").");
+    } catch (e) {
+      log("Connect failed: " + (e && e.message ? e.message : String(e)), "err");
+      setConnected(false, "disconnected");
+    }
+  }
+
+  function stopMonitor() {
+    if (ui.monitorTimer) { clearInterval(ui.monitorTimer); ui.monitorTimer = null; }
+    $("btnMonitor").classList.remove("active");
+    $("btnMonitor").setAttribute("aria-pressed", "false");
+  }
+
+  async function downloadAll() {
+    const errors = validateProject(ui.project);
+    if (errors.length) {
+      errors.forEach(function (e) { log("validation: " + e, "err"); });
+      setStatus("Download aborted: validation errors.");
+      return;
+    }
+    try {
+      log("Download: stop (ST)…");
+      await ui.client.request("ST");
+      for (let p = 1; p <= PAGE_COUNT; p++) {
+        const pgChars = p.toString(16).toUpperCase().padStart(2, "0");
+        const body = "LW" + pgChars + compilePage(ui.project.pages[p - 1]);
+        await ui.client.request(body);
+        log("PG" + pgChars + " written", "ok");
+      }
+      ui.dirty.clear();
+      renderPageList();
+      setStatus("Download complete (15 pages). Ladder runs already in the firmware scan.");
+      log("Download complete.", "ok");
+    } catch (e) {
+      if (e && e.genieError) log("Download failed: GENIE error '" + e.genieError + "' (2=RUN mode: stop program first / 3=secret mode)", "err");
+      else log("Download failed: " + String(e && e.message ? e.message : e), "err");
+      setStatus("Download failed.");
+    }
+  }
+
+  async function uploadAll() {
+    try {
+      const pages = [];
+      for (let p = 1; p <= PAGE_COUNT; p++) {
+        const pgChars = p.toString(16).toUpperCase().padStart(2, "0");
+        const resp = await ui.client.request("LR" + pgChars);
+        const elem = resp.slice(4);
+        pages.push(parsePage(elem));
+        log("PG" + pgChars + " read", "ok");
+      }
+      ui.project = { version: 1, pages: pages };
+      ui.dirty.clear();
+      markDirty();
+      ui.dirty.clear();
+      renderPageList(); renderGrid(); renderSelInfo();
+      try { localStorage.setItem("smartrelay_ladder_project_v1", JSON.stringify(ui.project)); } catch (e) { /* ignore */ }
+      setStatus("Upload complete.");
+      log("Upload complete.", "ok");
+    } catch (e) {
+      if (e && e.genieError) log("Upload failed: GENIE error '" + e.genieError + "'", "err");
+      else log("Upload failed: " + String(e && e.message ? e.message : e), "err");
+    }
+  }
+
+  function saveProjectFile() {
+    const blob = new Blob([JSON.stringify(ui.project, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "smart_relay_ladder.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    log("Project saved to file.", "ok");
+  }
+
+  function initUI() {
+    try {
+      const saved = localStorage.getItem("smartrelay_ladder_project_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (validateProject(parsed).length === 0) ui.project = parsed;
+      }
+    } catch (e) { /* start with a blank project */ }
+    buildPalette();
+    renderPageList();
+    renderGrid();
+    renderSelInfo();
+    setConnected(false, "disconnected");
+    $("btnConnect").addEventListener("click", connectToggle);
+    $("btnDownload").addEventListener("click", function () { if (ui.client) downloadAll(); });
+    $("btnUpload").addEventListener("click", function () { if (ui.client) uploadAll(); });
+    $("btnMonitor").addEventListener("click", function () {
+      if (!ui.client) return;
+      if (ui.monitorTimer) { stopMonitor(); log("Monitor off."); return; }
+      this.classList.add("active");
+      this.setAttribute("aria-pressed", "true");
+      ui.monitorTimer = setInterval(monitorTick, 600);
+      monitorTick();
+      log("Monitor on.");
+    });
+    $("btnNew").addEventListener("click", function () {
+      if (confirm("Discard current project and start blank?")) {
+        ui.project = defaultProject();
+        ui.dirty.clear();
+        markDirty();
+        ui.dirty.clear();
+        renderPageList(); renderGrid(); renderSelInfo();
+        log("New blank project.");
+      }
+    });
+    $("btnSave").addEventListener("click", saveProjectFile);
+    $("btnOpen").addEventListener("click", function () { $("fileOpen").click(); });
+    $("fileOpen").addEventListener("change", function () {
+      const f = this.files && this.files[0];
+      if (!f) return;
+      f.text().then(function (txt) {
+        try {
+          const parsed = JSON.parse(txt);
+          const errs = validateProject(parsed);
+          if (errs.length) { errs.forEach(function (e) { log("open: " + e, "err"); }); return; }
+          ui.project = parsed;
+          ui.dirty.clear();
+          renderPageList(); renderGrid(); renderSelInfo();
+          log("Opened " + f.name, "ok");
+        } catch (e) {
+          log("Open failed: " + String(e), "err");
+        }
+      });
+      this.value = "";
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (!ui.selCell || ui.selCell.type !== "in") return;
+      const page = ui.project.pages[ui.selPage];
+      let row = ui.selCell.row;
+      let col = ui.selCell.col;
+      if (ev.key === "ArrowRight") col = Math.min(COLS - 1, col + 1);
+      else if (ev.key === "ArrowLeft") col = Math.max(0, col - 1);
+      else if (ev.key === "ArrowDown") row = Math.min(ROWS - 1, row + 1);
+      else if (ev.key === "ArrowUp") row = Math.max(0, row - 1);
+      else if (ev.key === "Delete" || ev.key === "Backspace") {
+        page.rows[row][col] = openElem();
+        markDirty(); renderGrid(); renderSelInfo();
+        return;
+      } else return;
+      ev.preventDefault();
+      ui.selCell = { type: "in", row: row, col: col };
+      renderGrid(); renderSelInfo();
+    });
+    log("Editor ready. Connect the virtual board or a USB serial board to download/upload.");
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initUI);
+  else initUI();
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    PAGE_COUNT: PAGE_COUNT, ELEM_LEN: ELEM_LEN,
+    defaultPage: defaultPage, defaultProject: defaultProject,
+    compilePage: compilePage, parsePage: parsePage, validateProject: validateProject,
+    evalPage: evalPage, buildFrameBytes: buildFrameBytes, parseFramesFromBuffer: parseFramesFromBuffer,
+    createVirtualDevice: createVirtualDevice, handleVirtual: handleVirtual, simComputeRelays: simComputeRelays,
+  };
+}
