@@ -28,6 +28,12 @@ int32_t pid_auto_td_ts(int32_t dead_ms, int32_t ts_ms);
 int32_t pid_step_q8(int32_t sp, int32_t pv, int32_t kp_q8, int32_t ki_q8, int32_t kd_q8,
                     int32_t * p_integral, int32_t * p_prev_error);
 
+/** TP02 modification formula: positive raw*sp/(sp-y0); reverse raw*(4000-sp)/(y0-sp). 0 on invalid input. */
+int32_t pid_auto_modify_ms(int32_t raw_ms, int32_t sp, int32_t y0, int32_t reverse);
+
+/** Time-proportion decision: 1 when accum_ms in the ON slice of the output duty window. */
+int32_t pid_duty_on(int32_t accum_ms, int32_t period_ms, int32_t output_counts);
+
 #ifdef __cplusplus
 }
 #endif

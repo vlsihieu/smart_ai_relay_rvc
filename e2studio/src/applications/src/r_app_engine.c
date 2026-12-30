@@ -717,28 +717,26 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
 
                 if ((R_PID_STATE_AUTO_WAIT5 == rule->state) && crossed5)
                 {
-                    float const l_raw = (float) rule->auto_elapsed_ms;
-                    float       l_mod = rule->reverse ? (l_raw * (4000.0f - sp) / e0) : (l_raw * sp / e0);
+                    /* TP02 modification formula in the assembly core. */
+                    int32_t const dead_ms = pid_auto_modify_ms((int32_t) rule->auto_elapsed_ms,
+                                                               (int32_t) (sp + 0.5f), rule->auto_y0,
+                                                               rule->reverse ? 1 : 0);
 
-                    if (l_mod < 1.0f)
-                    {
-                        l_mod = 1.0f;
-                    }
-                    rule->auto_dead_ms = (int32_t) (l_mod + 0.5f);
+                    rule->auto_dead_ms = (dead_ms < 1) ? 1 : dead_ms;
                     rule->state        = (uint8_t) R_PID_STATE_AUTO_WAIT50;
                 }
                 else if ((R_PID_STATE_AUTO_WAIT50 == rule->state) && crossed50)
                 {
-                    float const total_raw = (float) rule->auto_elapsed_ms;
-                    float const total_mod = rule->reverse ? (total_raw * (4000.0f - sp) / e0) :
-                                                            (total_raw * sp / e0);
-                    float const dead      = (float) rule->auto_dead_ms;
-                    float const rise      = total_mod - dead;
+                    int32_t const total_mod = pid_auto_modify_ms((int32_t) rule->auto_elapsed_ms,
+                                                                 (int32_t) (sp + 0.5f), rule->auto_y0,
+                                                                 rule->reverse ? 1 : 0);
+                    int32_t const dead      = rule->auto_dead_ms;
+                    int32_t const rise      = total_mod - dead;
 
-                    if ((dead >= 1.0f) && (rise > 0.0f))
+                    if ((dead >= 1) && (rise > 0))
                     {
                         /* TP02 gain formulas in the ARM assembly core; raws are TP02 stored units. */
-                        int32_t const kp_raw = pid_auto_kp_q8(rule->auto_dead_ms, (int32_t) (rise + 0.5f),
+                        int32_t const kp_raw = pid_auto_kp_q8(dead, rise,
                                                               (int32_t) rule->mode);
                         int32_t const ti_raw = pid_auto_ti_ts(rule->auto_dead_ms, (int32_t) sample_ms, (int32_t) rule->mode);
                         int32_t const td_raw = pid_auto_td_ts(rule->auto_dead_ms, (int32_t) sample_ms);
@@ -790,7 +788,8 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         {
             rule->window_accum_ms %= period_ms;
         }
-        if ((float) rule->window_accum_ms < (rule->output * (float) period_ms / 4000.0f))
+        if (0 != pid_duty_on((int32_t) rule->window_accum_ms, (int32_t) period_ms,
+                            (int32_t) (rule->output + 0.5f)))
         {
             mask |= (uint8_t) (1U << rule->relay);
         }

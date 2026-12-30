@@ -20,6 +20,8 @@
     .global pid_auto_ti_ts
     .global pid_auto_td_ts
     .global pid_step_q8
+    .global pid_auto_modify_ms
+    .global pid_duty_on
 
 /*******************************************************************************
  * int32_t pid_auto_kp_q8(int32_t dead_ms, int32_t rise_ms, int32_t mode)
@@ -184,3 +186,53 @@ pid_step_q8:
 .Ldone:
     pop     {r4-r11, pc}
     .size pid_step_q8, .-pid_step_q8
+
+/*******************************************************************************
+ * int32_t pid_auto_modify_ms(int32_t raw_ms, int32_t sp, int32_t y0, int32_t reverse)
+ *   TP02 modification formulas: positive raw*sp/(sp-y0); reverse raw*(4000-sp)/(y0-sp).
+ *   Returns 0 on invalid input (raw <= 0 or denominator <= 0).
+ ******************************************************************************/
+    .type pid_auto_modify_ms, %function
+pid_auto_modify_ms:
+    cmp     r0, #0
+    ble     .Lmod_zero
+    cmp     r3, #0
+    bne     .Lmod_rev
+    sub     r2, r1, r2        /* denom = sp - y0 */
+    mov     r3, r1            /* factor = sp */
+    b       .Lmod_do
+.Lmod_rev:
+    sub     r2, r2, r1        /* denom = y0 - sp */
+    movw    r3, #4000
+    sub     r3, r3, r1        /* factor = 4000 - sp */
+.Lmod_do:
+    cmp     r2, #0
+    ble     .Lmod_zero
+    mul     r0, r0, r3        /* raw * factor (raw < ~500k ms keeps product in int32 range) */
+    sdiv    r0, r0, r2
+    bx      lr
+.Lmod_zero:
+    mov     r0, #0
+    bx      lr
+    .size pid_auto_modify_ms, .-pid_auto_modify_ms
+
+/*******************************************************************************
+ * int32_t pid_duty_on(int32_t accum_ms, int32_t period_ms, int32_t output_counts)
+ *   Time-proportion decision: 1 when accum*4000 < output*period (relay ON in this window slice).
+ ******************************************************************************/
+    .type pid_duty_on, %function
+pid_duty_on:
+    cmp     r1, #0
+    ble     .Lduty_off
+    movw    r3, #4000
+    mul     r0, r0, r3        /* accum * 4000 */
+    mul     r2, r2, r1        /* output * period */
+    cmp     r0, r2
+    blt     .Lduty_on
+.Lduty_off:
+    mov     r0, #0
+    bx      lr
+.Lduty_on:
+    mov     r0, #1
+    bx      lr
+    .size pid_duty_on, .-pid_duty_on
