@@ -489,8 +489,9 @@ pid_step_velocity:
     .size pid_step_velocity, .-pid_step_velocity
 
 /*******************************************************************************
- * void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t pv, uint32_t elapsed_ms,
+ * void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t const * p_pv_tab, uint32_t elapsed_ms,
  *                        uint8_t * p_mask, uint8_t * p_active, uint32_t * p_events)
+ *   p_pv_tab[source] supplies the PV per rule (0=AI count, 1=GENIE analog, 2=ADC; invalid index falls back to 0).
  *   TP02 F13-style per-rule evaluation: disabled reset, manual override, auto-tune state
  *   machine (5%/50% crossings, TP02 modification + gain calls) and normal velocity-form PID
  *   via pid_step_velocity, then relay hysteresis (out_mode 1) or time-proportion duty.
@@ -504,9 +505,9 @@ pid_step_velocity:
     .type pid_evaluate_core, %function
 pid_evaluate_core:
     push    {r4-r12, lr}        /* 40 bytes */
-    sub     sp, sp, #32         /* temps: 0 sp_counts, 4 t5, 8 t50, 12 kp_q8, 16 ki_q8, 20 kd_q8, 24 count, 28 sample */
+    sub     sp, sp, #40         /* temps: 0 sp_counts, 4 t5, 8 t50, 12 kp_q8, 16 ki_q8, 20 kd_q8, 24 count, 28 sample, 32 cur_pv */
     mov     r4, r0              /* rules */
-    mov     r5, r2              /* pv */
+    mov     r5, r2              /* p_pv_tab */
     mov     r6, r3              /* elapsed_ms */
     str     r1, [sp, #24]       /* count */
     mov     r7, #0              /* i */
@@ -553,6 +554,13 @@ pid_evaluate_core:
     ldr     r0, [r11, #8]       /* setpoint */
     bl      pid_clamp_counts
     str     r0, [sp, #0]        /* sp_counts */
+    ldrb    r0, [r11, #1]         /* pv_source */
+    cmp     r0, #2
+    ble     .Lcore_pv_ok
+    mov     r0, #0
+.Lcore_pv_ok:
+    ldr     r12, [r5, r0, lsl #2]
+    str     r12, [sp, #32]        /* cur_pv */
     ldr     r0, [r11, #24]      /* sample_ms */
     cmp     r0, #0
     bne     .Lcore_sample_ok
@@ -591,7 +599,7 @@ pid_evaluate_core:
     cmp     r0, #0
     bne     .Lcore_no_trigger
     ldr     r0, [sp, #0]        /* sp_counts */
-    mov     r1, r5              /* pv */
+    ldr     r1, [sp, #32]       /* cur_pv */
     ldrb    r2, [r11, #3]       /* reverse */
     bl      pid_auto_e0
     cmp     r0, #20
@@ -650,11 +658,13 @@ pid_evaluate_core:
     ldrb    r2, [r11, #3]       /* reverse */
     cmp     r2, #0
     beq     .Lcore_w5_pos
-    cmp     r5, r0
+    ldr     r12, [sp, #32]
+    cmp     r12, r0
     bhi     .Lcore_sample_reset  /* reverse: pv > t5 not crossed */
     b       .Lcore_w5_hit
 .Lcore_w5_pos:
-    cmp     r5, r0
+    ldr     r12, [sp, #32]
+    cmp     r12, r0
     blt     .Lcore_sample_reset  /* pv < t5 not crossed */
 .Lcore_w5_hit:
     ldr     r0, [r11, #56]      /* auto_elapsed */
@@ -677,11 +687,13 @@ pid_evaluate_core:
     ldrb    r2, [r11, #3]       /* reverse */
     cmp     r2, #0
     beq     .Lcore_w50_pos
-    cmp     r5, r0
+    ldr     r12, [sp, #32]
+    cmp     r12, r0
     bhi     .Lcore_sample_reset
     b       .Lcore_w50_hit
 .Lcore_w50_pos:
-    cmp     r5, r0
+    ldr     r12, [sp, #32]
+    cmp     r12, r0
     blt     .Lcore_sample_reset
 .Lcore_w50_hit:
     ldr     r0, [r11, #56]      /* auto_elapsed */
@@ -772,11 +784,12 @@ pid_evaluate_core:
     movw    r0, #4000
     ldr     r1, [sp, #0]        /* sp_counts */
     sub     r2, r0, r1          /* sp_i = 4000 - sp */
-    sub     r3, r0, r5          /* pv_i = 4000 - pv */
+    ldr     r12, [sp, #32]
+    sub     r3, r0, r12         /* pv_i = 4000 - cur_pv */
     b       .Lcore_step_call
 .Lcore_fwd:
     ldr     r2, [sp, #0]        /* sp_i = sp_counts */
-    mov     r3, r5              /* pv_i = pv */
+    ldr     r3, [sp, #32]       /* pv_i = cur_pv */
 .Lcore_step_call:
     mov     r0, r2              /* sp_i */
     mov     r1, r3              /* pv_i */
@@ -870,13 +883,13 @@ pid_evaluate_core:
     cmp     r7, r0
     blo     .Lcore_loop
 .Lcore_end:
-    ldr     r0, [sp, #72]       /* p_mask */
+    ldr     r0, [sp, #80]       /* p_mask */
     strb    r8, [r0]
-    ldr     r0, [sp, #76]       /* p_active */
+    ldr     r0, [sp, #84]       /* p_active */
     strb    r9, [r0]
-    ldr     r0, [sp, #80]       /* p_events */
+    ldr     r0, [sp, #88]       /* p_events */
     str     r10, [r0]
-    add     sp, sp, #32
+    add     sp, sp, #40
     pop     {r4-r12, pc}
 .Lcore_const_4000:
     .word   0x457A0000          /* 4000.0f */

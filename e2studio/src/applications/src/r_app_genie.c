@@ -112,6 +112,8 @@ typedef struct st_r_app_genie_state
     bool             bw_valid[GENIE_TY_R + 1U][GENIE_COIL_NUMS];
     uint8_t          coil_overlay[GENIE_TY_COUNT][GENIE_COIL_NUMS]; /**< CW image for non-Q types (0/1). */
     bool             coil_valid[GENIE_TY_COUNT][GENIE_COIL_NUMS];
+    int32_t          analog_pv;    /**< BW G analog value in counts (clamped 0..4000 at write). */
+    bool             analog_valid; /**< A BW G write has been received this session. */
     uint32_t         frames_rx;
     uint32_t         frames_tx;
     uint32_t         frames_error;
@@ -897,7 +899,18 @@ static uint16_t genie_dispatch(r_app_genie_state_t *  p_state,
         }
         clen = genie_br_len((uint32_t) ty);
         genie_body_putstr(body, &blen, "BR");
-        if ((ty <= (int32_t) GENIE_TY_R) && p_state->bw_valid[(uint32_t) ty][(uint32_t) num - 1U])
+        if ((int32_t) GENIE_TY_G == ty)
+        {
+            /* Analog current value: 8 uppercase hex chars (zero when no BW G write yet). */
+            uint32_t const av = p_state->analog_valid ? (uint32_t) p_state->analog_pv : 0U;
+            int32_t        sh;
+
+            for (sh = 28; sh >= 0; sh -= 4)
+            {
+                genie_body_putc(body, &blen, R_GENIE_Proto_HexChar((uint8_t) ((av >> (uint32_t) sh) & 0xFU)));
+            }
+        }
+        else if ((ty <= (int32_t) GENIE_TY_R) && p_state->bw_valid[(uint32_t) ty][(uint32_t) num - 1U])
         {
             genie_body_putmem(body, &blen, p_state->bw[(uint32_t) ty][(uint32_t) num - 1U], clen);
         }
@@ -922,7 +935,7 @@ static uint16_t genie_dispatch(r_app_genie_state_t *  p_state,
         {
             return genie_error(p_state, p_out, capacity, R_GENIE_ERR_FRAME);
         }
-        if ((ty < (int32_t) GENIE_TY_T) || (ty > (int32_t) GENIE_TY_R) ||
+        if ((ty < (int32_t) GENIE_TY_T) || (ty > (int32_t) GENIE_TY_G) ||
             (num < 1) || (num > (int32_t) GENIE_COIL_NUMS))
         {
             return genie_error(p_state, p_out, capacity, R_GENIE_ERR_VALUE_RANGE);
@@ -938,7 +951,21 @@ static uint16_t genie_dispatch(r_app_genie_state_t *  p_state,
                 return genie_error(p_state, p_out, capacity, R_GENIE_ERR_VALUE_RANGE);
             }
         }
-        if ((int32_t) GENIE_TY_R == ty)
+        if ((int32_t) GENIE_TY_G == ty)
+        {
+            /* Analog PV write: 5 hex digits form the counts value (clamped to the 0..4000 PID scale). */
+            uint32_t v = 0U;
+
+            for (i = 0U; i < (uint32_t) GENIE_BW_LEN; i++)
+            {
+                v = (v << 4U) | (uint32_t) R_GENIE_Proto_HexNibble(args[3U + i]);
+            }
+            p_state->analog_pv    = (v > 4000U) ? 4000 : (int32_t) v;
+            p_state->analog_valid = true;
+            APP_PRINT("[GENIE] BW G%02u -> analog PV %ld\r\n",
+                      (unsigned int) num, (long) p_state->analog_pv);
+        }
+        else if ((int32_t) GENIE_TY_R == ty)
         {
             uint32_t hour;
             uint32_t minute;
@@ -983,8 +1010,11 @@ static uint16_t genie_dispatch(r_app_genie_state_t *  p_state,
                           (unsigned int) num, (unsigned int) hour, (unsigned int) minute);
             }
         }
-        (void) memcpy(p_state->bw[(uint32_t) ty][(uint32_t) num - 1U], &args[3], (size_t) GENIE_BW_LEN);
-        p_state->bw_valid[(uint32_t) ty][(uint32_t) num - 1U] = true;
+        if (ty <= (int32_t) GENIE_TY_R)
+        {
+            (void) memcpy(p_state->bw[(uint32_t) ty][(uint32_t) num - 1U], &args[3], (size_t) GENIE_BW_LEN);
+            p_state->bw_valid[(uint32_t) ty][(uint32_t) num - 1U] = true;
+        }
         genie_body_putstr(body, &blen, "BW");
         return R_GENIE_Proto_EncodeResponse(p_out, capacity, body, blen);
     }
@@ -1390,6 +1420,34 @@ static bool genie_encoder_roundtrip(void)
 /*******************************************************************************************************************//**
  * @brief Runs GENIE dispatcher/encoder self-tests.
  **********************************************************************************************************************/
+
+int32_t R_APP_Genie_GetAnalogValue(void)
+{
+    /* Clamped at write time to 0..4000; 0 when no BW G value was ever written. */
+    return s_genie.analog_valid ? s_genie.analog_pv : 0;
+}
+
+bool R_APP_Genie_GetLadderPage(uint32_t page, uint8_t * p_elem)
+{
+    if ((NULL == p_elem) || (page < 1U) || (page > (uint32_t) GENIE_PAGES) ||
+        (!s_genie.ladder_valid[page - 1U]))
+    {
+        return false;
+    }
+    (void) memcpy(p_elem, s_genie.ladder[page - 1U], GENIE_LADDER_ELEM_LEN);
+    return true;
+}
+
+bool R_APP_Genie_GetCoilState(uint32_t ty_index, uint32_t num)
+{
+    r_app_snapshot_t const * snap = R_APP_Runtime_GetSnapshot();
+
+    if (NULL == snap)
+    {
+        return false;
+    }
+    return ('1' == genie_coil_state(&s_genie, snap, ty_index, num));
+}
 
 bool R_APP_Genie_SelfTest(void)
 {

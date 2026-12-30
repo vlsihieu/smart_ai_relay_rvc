@@ -77,6 +77,17 @@ bool R_APP_Genie_IsSecretMode(void);
  *  no relay drive, no transport, no Flash). Invoked from the Diagnostics system check. */
 bool R_APP_Genie_SelfTest(void);
 
+#define R_APP_GENIE_LADDER_ELEM_LEN (35U) /**< Bytes per GENIE ladder page element block (3 rows x (4 TYNUM + V) + 4 outputs). */
+
+/** Analog PV last written via GENIE BW G (counts clamped 0..4000; 0 when never written). */
+int32_t R_APP_Genie_GetAnalogValue(void);
+
+/** Copy a written ladder page (1..15) into p_elem[R_APP_GENIE_LADDER_ELEM_LEN]; false when never written or bad args. */
+bool R_APP_Genie_GetLadderPage(uint32_t page, uint8_t * p_elem);
+
+/** GENIE coil/contact state (TY 0=T, 1=C, 2=R, 3=G, 4=I, 5=Q, 6=M; num 1-based) for ladder evaluation. */
+bool R_APP_Genie_GetCoilState(uint32_t ty_index, uint32_t num);
+
 #ifdef __cplusplus
 }
 #endif

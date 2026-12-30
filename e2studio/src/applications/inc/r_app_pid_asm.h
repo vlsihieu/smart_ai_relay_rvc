@@ -59,7 +59,7 @@ int32_t pid_step_velocity(int32_t sp, int32_t pv, int32_t kp_stored, int32_t ti_
                           int32_t * p_u_prev, int32_t * p_e1, int32_t * p_e2);
 
 /** Full TP02-style PID rule evaluation in assembly (see r_app_pid_asm.S for the layout contract). */
-void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t pv, uint32_t elapsed_ms,
+void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t const * p_pv_tab, uint32_t elapsed_ms,
                        uint8_t * p_mask, uint8_t * p_active, uint32_t * p_events);
 
 /** Phase-1 PV read (ai[0].product_count clamped to 0..4000); offsets locked by _Static_assert in the engine. */

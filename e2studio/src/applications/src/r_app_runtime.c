@@ -2716,6 +2716,63 @@ bool R_APP_Runtime_Init(void)
  * @brief Runs one 5 ms cooperative iteration (commands, storage job, transports, services, AI/RTC, engine, LVGL).
  **********************************************************************************************************************/
 
+/* ADC AN000 (P000/Arduino A0) poll for the PID process variable: single-shot 12-bit
+ * conversion every 100 ms, scaled to the TP02 0..4000 count range into the snapshot.
+ * Bare-register driver (no FSP r_adc module in this configuration); reference VDREFH/AVCC. */
+static void runtime_adc_poll(void)
+{
+    static bool     adc_inited = false;
+    static bool     adc_polled = false;
+    static uint32_t adc_last_ms = 0U;
+    uint32_t        guard;
+    uint16_t        raw;
+
+    if (!adc_inited)
+    {
+        R_SYSTEM->PRCR = (uint16_t) 0xA501U; /* unlock PRC0 (module-stop registers) */
+        R_MSTP->MSTPCRD &= ~(1UL << 16);     /* release ADC0 module stop */
+        R_SYSTEM->PRCR = (uint16_t) 0xA500U; /* relock */
+        R_ADC0->ADANSA[0] = 0x0001U;         /* group A: AN000 only */
+        R_ADC0->ADCER_b.ADPRC = 3U;          /* 12-bit accuracy */
+        adc_inited = true;
+    }
+
+    if (adc_polled && ((s_rt.now_ms - adc_last_ms) < 100U))
+    {
+        return;
+    }
+    adc_last_ms = s_rt.now_ms;
+    adc_polled  = true;
+
+    R_ADC0->ADCSR |= 0x8000U; /* ADST: start single scan */
+
+    guard = 200000U;
+    while ((0U == R_ADC0->ADREF_b.ADSCACT) && (0U != guard))
+    {
+        guard--;
+    }
+    if (0U == guard)
+    {
+        s_snap.adc_pv_valid = false;
+        return;
+    }
+
+    guard = 200000U;
+    while ((0U != R_ADC0->ADREF_b.ADSCACT) && (0U != guard))
+    {
+        guard--;
+    }
+    if (0U == guard)
+    {
+        s_snap.adc_pv_valid = false;
+        return;
+    }
+
+    raw                 = (uint16_t) (R_ADC0->ADDR[0] & 0x0FFFU);
+    s_snap.adc_pv_counts = (int32_t) (((uint32_t) raw * 4000U) / 4095U);
+    s_snap.adc_pv_valid  = true;
+}
+
 void R_APP_Runtime_Loop5ms(void)
 {
     uint32_t const now = lvgl_port_get_tick_ms();
@@ -2831,6 +2888,8 @@ void R_APP_Runtime_Loop5ms(void)
     runtime_wifi_process();
 
     /* RTC once per second. */
+    runtime_adc_poll();
+
     if (s_rt.rtc_ready && ((s_rt.now_ms - s_rt.rtc_poll_ms) >= R_APP_RUNTIME_RTC_PERIOD_MS))
     {
         s_rt.rtc_poll_ms = s_rt.now_ms;

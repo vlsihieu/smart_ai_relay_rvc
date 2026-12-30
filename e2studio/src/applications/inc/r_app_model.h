@@ -352,6 +352,10 @@ typedef struct st_r_app_snapshot
     uint8_t       pid_active_mask;           /**< bit n = PID rule n enabled in the current tick. */
     uint8_t       pid_relay_mask;            /**< Relays currently requested ON by PID time-proportion output. */
 
+    /* Analog PV input (ADC AN000/P000 scaled to 0..4000; filled by the runtime ADC poll). */
+    int32_t       adc_pv_counts;
+    bool          adc_pv_valid;
+
     /* Digital inputs X1..X12 from R_IOPIN_SVC. */
     bool          input_ready;               /**< True once the input service has produced a valid sample. */
     uint16_t      input_mask;                /**< Debounced active mask (bit 0 = X1 .. bit 11 = X12). */

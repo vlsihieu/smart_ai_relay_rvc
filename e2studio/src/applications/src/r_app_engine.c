@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "r_app_engine.h"
+#include "r_app_genie.h"
 #include "r_app_pid_asm.h"
 
 /* The assembly core (pid_evaluate_core) accesses r_pid_rule_t by hardcoded field offsets;
@@ -75,6 +76,8 @@ static uint8_t s_req[R_SRC_COUNT];        /**< Requested ON masks per automatic 
 static uint8_t s_prog_mask;               /**< Relays requested ON by the running program. */
 static uint8_t s_ai_rule_mask;            /**< Relays requested ON by active AI follow rules. */
 static uint8_t s_pid_relay_mask;          /**< Relays requested ON by PID rules (time-proportion duty). */
+static uint8_t s_ladder_relay_mask;       /**< Relays requested ON by GENIE ladder Q outputs. */
+static bool    s_ladder_m[15U];           /**< Ladder auxiliary M coil states (M1..MF), engine-owned scan state. */
 static uint8_t s_ai_rule_cond;            /**< Bit n = AI rule n condition was true on the previous tick. */
 static uint8_t s_manual_on;               /**< Channels latched ON by the user (manual request). */
 static uint8_t s_manual_off;              /**< Channels forced OFF by the user while an automatic source requests them. */
@@ -279,7 +282,7 @@ static void engine_ret_mark(bool immediate)
 
 static void engine_refresh_rule_req(void)
 {
-    s_req[R_SRC_RULE] = (uint8_t) (s_prog_mask | s_ai_rule_mask | s_pid_relay_mask);
+    s_req[R_SRC_RULE] = (uint8_t) (s_prog_mask | s_ai_rule_mask | s_pid_relay_mask | s_ladder_relay_mask);
 }
 
 /* D1-PLC-002: compare measured value against threshold using the rule comparator. */
@@ -663,6 +666,155 @@ static int32_t engine_pid_read_pv(r_app_snapshot_t const * snap)
     return pid_read_pv_asm(snap);
 }
 
+static bool engine_ladder_contact_state(uint8_t ty_ch, uint8_t num_ch)
+{
+    bool    on = false;
+    bool    nc = false;
+    uint8_t uch;
+    uint32_t num = 0U;
+    int32_t  ty  = -1;
+
+    if ((uint8_t) ' ' == ty_ch)
+    {
+        return false; /* open element */
+    }
+    if ((uint8_t) '-' == ty_ch)
+    {
+        return true; /* short element (wire) */
+    }
+
+    uch = ty_ch;
+    if ((uch >= (uint8_t) 'a') && (uch <= (uint8_t) 'z'))
+    {
+        nc  = true;
+        uch = (uint8_t) (uch - (uint8_t) 'a' + (uint8_t) 'A');
+    }
+
+    switch (uch)
+    {
+        case (uint8_t) 'T': ty = 0; break;
+        case (uint8_t) 'C': ty = 1; break;
+        case (uint8_t) 'R': ty = 2; break;
+        case (uint8_t) 'G': ty = 3; break;
+        case (uint8_t) 'I': ty = 4; break;
+        case (uint8_t) 'Q': ty = 5; break;
+        case (uint8_t) 'M': ty = 6; break;
+        default: break;
+    }
+
+    if ((num_ch >= (uint8_t) '1') && (num_ch <= (uint8_t) '9'))
+    {
+        num = (uint32_t) (num_ch - (uint8_t) '0');
+    }
+    else if ((num_ch >= (uint8_t) 'A') && (num_ch <= (uint8_t) 'F'))
+    {
+        num = (uint32_t) (num_ch - (uint8_t) 'A' + 10U);
+    }
+
+    if ((ty < 0) || (0U == num))
+    {
+        return false;
+    }
+
+    if (6 == ty)
+    {
+        on = (num <= 15U) ? s_ladder_m[num - 1U] : false;
+    }
+    else
+    {
+        on = R_APP_Genie_GetCoilState((uint32_t) ty, num);
+    }
+
+    return nc ? (!on) : on;
+}
+
+/* GENIE ladder evaluation (phase-1 semantics): each written page computes row ANDs OR-ed
+ * together (the V digit link encoding is documented as future work in GENIE_FUN_X9);
+ * Q outputs drive relays through the RULE source, M outputs latch auxiliary coils. */
+static void engine_evaluate_ladder(r_app_snapshot_t * snap)
+{
+    uint8_t  mask = 0U;
+    uint32_t page;
+
+    for (page = 1U; page <= 15U; page++)
+    {
+        uint8_t elem[R_APP_GENIE_LADDER_ELEM_LEN];
+        bool    page_result = false;
+        uint32_t row;
+
+        if (!R_APP_Genie_GetLadderPage(page, elem))
+        {
+            continue;
+        }
+
+        for (row = 0U; row < 3U; row++)
+        {
+            bool     rres = true;
+            uint32_t col;
+
+            for (col = 0U; col < 4U; col++)
+            {
+                uint32_t const pos = row * 9U + col * 2U;
+
+                if (!engine_ladder_contact_state(elem[pos], elem[pos + 1U]))
+                {
+                    rres = false;
+                }
+            }
+            if (rres)
+            {
+                page_result = true;
+            }
+        }
+
+        {
+            uint32_t out_i;
+
+            for (out_i = 0U; out_i < 4U; out_i++)
+            {
+                uint8_t const ty_ch = elem[27U + out_i * 2U];
+                uint8_t const nm_ch = elem[27U + out_i * 2U + 1U];
+                uint32_t      num   = 0U;
+
+                if ((nm_ch >= (uint8_t) '1') && (nm_ch <= (uint8_t) '9'))
+                {
+                    num = (uint32_t) (nm_ch - (uint8_t) '0');
+                }
+                else if ((nm_ch >= (uint8_t) 'A') && (nm_ch <= (uint8_t) 'F'))
+                {
+                    num = (uint32_t) (nm_ch - (uint8_t) 'A' + 10U);
+                }
+
+                if (0U == num)
+                {
+                    continue;
+                }
+                if (((uint8_t) 'Q' == ty_ch) || ((uint8_t) 'q' == ty_ch))
+                {
+                    if (page_result && (num <= (uint32_t) R_APP_RELAY_COUNT))
+                    {
+                        mask |= (uint8_t) (1U << (num - 1U));
+                    }
+                }
+                else if (((uint8_t) 'M' == ty_ch) || ((uint8_t) 'm' == ty_ch))
+                {
+                    if (num <= 15U)
+                    {
+                        s_ladder_m[num - 1U] = page_result;
+                    }
+                }
+            }
+        }
+    }
+
+    if (mask != s_ladder_relay_mask)
+    {
+        s_ladder_relay_mask = mask;
+        engine_refresh_rule_req();
+        (void) engine_apply(snap);
+    }
+}
+
 static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
 {
     uint8_t  mask   = 0U;
@@ -673,8 +825,11 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
     /* TP02-style evaluation (state machine, auto-tune, PID step, duty/hysteresis output)
      * runs in the ARM assembly core; this wrapper feeds it the PV, reports the autotune
      * transition events and applies the resulting relay mask via the RULE arbitration. */
-    pid_evaluate_core(snap->pid_rule, R_APP_MAX_PID_RULES, engine_pid_read_pv(snap), elapsed_ms,
-                      &mask, &active, &events);
+    /* Per-source PV table for the assembly core: [0]=AI count, [1]=GENIE analog, [2]=ADC. */
+    int32_t const pv_tab[3] = { engine_pid_read_pv(snap), R_APP_Genie_GetAnalogValue(),
+                                snap->adc_pv_valid ? snap->adc_pv_counts : 0 };
+
+    pid_evaluate_core(snap->pid_rule, R_APP_MAX_PID_RULES, pv_tab, elapsed_ms, &mask, &active, &events);
     snap->pid_active_mask = active;
     snap->pid_relay_mask  = mask;
 
@@ -701,7 +856,8 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         }
         else if (4U == ev)
         {
-            int32_t const e0 = pid_auto_e0(pid_clamp_counts(r->setpoint), engine_pid_read_pv(snap),
+            int32_t const e0 = pid_auto_e0(pid_clamp_counts(r->setpoint),
+                                           pv_tab[(r->pv_source <= 2U) ? r->pv_source : 0U],
                                            r->reverse ? 1 : 0);
             APP_PRINT("[PID] autotune R%u aborted: step too small (e0=%.1f)\r\n",
                       (unsigned int) (r->relay + 1U), (double) e0);
@@ -1207,6 +1363,7 @@ void R_APP_Engine_Tick(r_app_snapshot_t * snap, bool clock_changed, uint32_t ela
     /* PLC/AI rule engine: AI detections, inputs, timers and counters before schedules. */
     engine_evaluate_ai_rules(snap, elapsed_ms);
     engine_evaluate_pid(snap, elapsed_ms);
+    engine_evaluate_ladder(snap);
     engine_evaluate_schedule(snap);
 
     if (clock_changed)
