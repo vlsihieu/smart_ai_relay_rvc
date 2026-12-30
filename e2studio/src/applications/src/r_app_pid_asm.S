@@ -22,6 +22,8 @@
     .global pid_step_q8
     .global pid_auto_modify_ms
     .global pid_duty_on
+    .global pid_auto_e0
+    .global pid_auto_thresholds
 
 /*******************************************************************************
  * int32_t pid_auto_kp_q8(int32_t dead_ms, int32_t rise_ms, int32_t mode)
@@ -236,3 +238,55 @@ pid_duty_on:
     mov     r0, #1
     bx      lr
     .size pid_duty_on, .-pid_duty_on
+
+/*******************************************************************************
+ * int32_t pid_auto_e0(int32_t sp, int32_t y0, int32_t reverse)
+ *   Signed initial step error: positive logic (sp - y0), reverse logic (y0 - sp).
+ ******************************************************************************/
+    .type pid_auto_e0, %function
+pid_auto_e0:
+    sub     r0, r0, r1        /* sp - y0 */
+    cmp     r2, #0
+    beq     .Le0_done
+    rsb     r0, r0, #0        /* reverse: negate */
+.Le0_done:
+    bx      lr
+    .size pid_auto_e0, .-pid_auto_e0
+
+/*******************************************************************************
+ * void pid_auto_thresholds(int32_t y0, int32_t sp, int32_t reverse, int32_t * p_t5, int32_t * p_t50)
+ *   TP02 identification thresholds: y0 +/- 5% and +/- 50% of the signed initial step.
+ ******************************************************************************/
+    .type pid_auto_thresholds, %function
+pid_auto_thresholds:
+    push    {r4-r7, lr}       /* 20 bytes: stack args afterwards at [sp, #20] */
+    mov     r4, r0            /* y0 */
+    mov     r5, r1            /* sp */
+    mov     r6, r3            /* p_t5 */
+    ldr     r7, [sp, #20]     /* p_t50 */
+
+    sub     r0, r1, r0        /* e0 = sp - y0 */
+    cmp     r2, #0
+    beq     .Lt_ok
+    rsb     r0, r0, #0        /* reverse: e0 = y0 - sp (positive in auto-tune) */
+.Lt_ok:
+    mov     r3, r0            /* keep e0 */
+    mov     r1, #5
+    mul     r0, r0, r1        /* e0 * 5 */
+    mov     r1, #100
+    sdiv    r0, r0, r1        /* delta5 = e0*5/100 */
+    mov     r1, #2
+    sdiv    r1, r3, r1        /* delta50 = e0/2 */
+    cmp     r2, #0
+    beq     .Lt_pos
+    sub     r0, r4, r0        /* reverse: t5 = y0 - delta5 */
+    sub     r1, r4, r1        /* reverse: t50 = y0 - delta50 */
+    b       .Lt_store
+.Lt_pos:
+    add     r0, r4, r0        /* t5 = y0 + delta5 */
+    add     r1, r4, r1        /* t50 = y0 + delta50 */
+.Lt_store:
+    str     r0, [r6]
+    str     r1, [r7]
+    pop     {r4-r7, pc}
+    .size pid_auto_thresholds, .-pid_auto_thresholds

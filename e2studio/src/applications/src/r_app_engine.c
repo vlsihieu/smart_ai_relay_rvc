@@ -645,7 +645,6 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         r_pid_rule_t * rule = &snap->pid_rule[i];
         int32_t        pv;
         float          sp;
-        float          dir;
         uint32_t       sample_ms;
         uint32_t       period_ms;
 
@@ -667,7 +666,6 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         active |= (uint8_t) (1U << i);
         pv        = engine_pid_read_pv(snap);
         sp        = engine_pid_clampf((float) rule->setpoint, 0.0f, 4000.0f);
-        dir       = rule->reverse ? -1.0f : 1.0f;
         sample_ms = (0U != rule->sample_ms) ? rule->sample_ms : 100U;
         period_ms = (0U != rule->period_ms) ? rule->period_ms : 2000U;
 
@@ -681,9 +679,9 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         /* Auto-tune trigger (TP02 F13 auto mode entry). */
         if (rule->autotune && (R_PID_STATE_IDLE == rule->state))
         {
-            float const e0 = dir * (sp - (float) pv);
+            int32_t const e0 = pid_auto_e0((int32_t) (sp + 0.5f), pv, rule->reverse ? 1 : 0);
 
-            if (e0 <= 20.0f)
+            if (e0 <= 20)
             {
                 rule->autotune = false;
                 APP_PRINT("[PID] autotune R%u aborted: step too small (e0=%.1f)\r\n",
@@ -709,9 +707,10 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
             rule->output = 4000.0f;
             if (rule->sample_accum_ms >= sample_ms)
             {
-                float const e0  = dir * (sp - (float) rule->auto_y0);
-                int32_t const t5  = rule->auto_y0 + (int32_t) (dir * e0 * 0.05f);
-                int32_t const t50 = rule->auto_y0 + (int32_t) (dir * e0 * 0.50f);
+                int32_t t5;
+                int32_t t50;
+
+                pid_auto_thresholds(rule->auto_y0, (int32_t) (sp + 0.5f), rule->reverse ? 1 : 0, &t5, &t50);
                 bool const crossed5  = rule->reverse ? (pv <= t5) : (pv >= t5);
                 bool const crossed50 = rule->reverse ? (pv <= t50) : (pv >= t50);
 

@@ -34,6 +34,12 @@ int32_t pid_auto_modify_ms(int32_t raw_ms, int32_t sp, int32_t y0, int32_t rever
 /** Time-proportion decision: 1 when accum_ms in the ON slice of the output duty window. */
 int32_t pid_duty_on(int32_t accum_ms, int32_t period_ms, int32_t output_counts);
 
+/** Signed initial auto-tune step error: (sp - y0), negated for reverse (cooling) logic. */
+int32_t pid_auto_e0(int32_t sp, int32_t y0, int32_t reverse);
+
+/** TP02 identification thresholds at 5% and 50% of the signed initial step. */
+void pid_auto_thresholds(int32_t y0, int32_t sp, int32_t reverse, int32_t * p_t5, int32_t * p_t50);
+
 #ifdef __cplusplus
 }
 #endif
