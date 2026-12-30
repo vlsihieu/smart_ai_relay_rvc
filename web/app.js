@@ -163,6 +163,18 @@ function evalPage(page, state) {
   return { result: result, qmask: qmask, mUpdates: mUpdates, cells: cells, outputsOn: outputsOn };
 }
 
+/* Compile all pages into a built image with an FNV-1a checksum (GX-style Convert step). */
+function buildImage(pages) {
+  const compiled = pages.map(function (p) { return compilePage(p); });
+  let hash = 0x811C9DC5;
+  const joined = compiled.join("");
+  for (let i = 0; i < joined.length; i++) {
+    hash ^= joined.charCodeAt(i) & 0xFF;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return { pages: compiled, checksum: hash };
+}
+
 /* ---------------- GENIE frame codec ---------------- */
 
 function checksumOf(bytes) {
@@ -529,6 +541,7 @@ if (typeof document !== "undefined") {
     monitorTimer: null,
     monitorState: { inputs: new Array(12).fill(false), relays: new Array(8).fill(false), m: new Array(15).fill(false), fb: { T: {}, C: {}, R: {}, G: {} } },
     xrefDev: null,
+    built: null,
     typCursor: { page: 0, cidx: 0, out: 0 },
   };
 
@@ -542,6 +555,7 @@ if (typeof document !== "undefined") {
   }
   function setStatus(msg) { $("statusText").textContent = msg; }
   function markDirty() {
+    ui.built = null; /* any edit invalidates the built image (GX-style: re-Build before Download) */
     ui.dirty.add(ui.selPage);
     try { localStorage.setItem("smartrelay_ladder_project_v1", JSON.stringify(ui.project)); } catch (e) { /* storage unavailable */ }
     renderPageList();
@@ -1111,19 +1125,29 @@ if (typeof document !== "undefined") {
     $("btnMonitor").setAttribute("aria-pressed", "false");
   }
 
-  async function downloadAll() {
+  function buildProject() {
     const errors = validateProject(ui.project);
     if (errors.length) {
-      errors.forEach(function (e) { log("validation: " + e, "err"); });
-      setStatus("Download aborted: validation errors.");
-      return;
+      errors.forEach(function (e) { log("build: " + e, "err"); });
+      setStatus("Build failed: " + errors.length + " error(s).");
+      ui.built = null;
+      return false;
     }
+    ui.built = buildImage(ui.project.pages);
+    const hex = ui.built.checksum.toString(16).toUpperCase().padStart(8, "0");
+    log("Build OK: 15 pages compiled, checksum " + hex, "ok");
+    setStatus("Build OK ? checksum " + hex + " (15 pages).");
+    return true;
+  }
+
+  async function downloadAll() {
+    if (!ui.built && !buildProject()) return;
     try {
-      log("Download: stop (ST)…");
+      log("Download: stop (ST)?");
       await ui.client.request("ST");
       for (let p = 1; p <= PAGE_COUNT; p++) {
         const pgChars = p.toString(16).toUpperCase().padStart(2, "0");
-        const body = "LW" + pgChars + compilePage(ui.project.pages[p - 1]);
+        const body = "LW" + pgChars + ui.built.pages[p - 1];
         await ui.client.request(body);
         log("PG" + pgChars + " written", "ok");
       }
@@ -1135,6 +1159,25 @@ if (typeof document !== "undefined") {
       if (e && e.genieError) log("Download failed: GENIE error '" + e.genieError + "' (2=RUN mode: stop program first / 3=secret mode)", "err");
       else log("Download failed: " + String(e && e.message ? e.message : e), "err");
       setStatus("Download failed.");
+    }
+  }
+
+  async function verifyWithBoard() {
+    if (!ui.built && !buildProject()) return;
+    try {
+      let okAll = true;
+      for (let p = 1; p <= PAGE_COUNT; p++) {
+        const pgChars = p.toString(16).toUpperCase().padStart(2, "0");
+        const resp = await ui.client.request("LR" + pgChars);
+        const match = resp.slice(4) === ui.built.pages[p - 1];
+        log("PG" + pgChars + (match ? " matches built image" : " DIFFERS from built image"), match ? "ok" : "err");
+        if (!match) okAll = false;
+      }
+      setStatus(okAll ? "Verify OK: board matches built image." : "Verify found differences (see log).");
+      log(okAll ? "Verify OK." : "Verify found differences.", okAll ? "ok" : "err");
+    } catch (e) {
+      if (e && e.genieError) log("Verify failed: GENIE error '" + e.genieError + "'", "err");
+      else log("Verify failed: " + String(e && e.message ? e.message : e), "err");
     }
   }
 
@@ -1187,6 +1230,18 @@ if (typeof document !== "undefined") {
     setConnected(false, "disconnected");
     $("btnConnect").addEventListener("click", connectToggle);
     $("btnDownload").addEventListener("click", function () { if (ui.client) downloadAll(); });
+    $("btnBuild").addEventListener("click", function () { buildProject(); });
+    $("btnVerify").addEventListener("click", function () { if (ui.client) verifyWithBoard(); });
+    $("btnSaveBuilt").addEventListener("click", function () {
+      if (!ui.built) { log("No built image yet ? press Build first.", "err"); return; }
+      const blob = new Blob([ui.built.pages.join("")], { type: "application/octet-stream" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "smart_relay_ladder_built.bin";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      log("Saved built image (525 bytes, checksum " + ui.built.checksum.toString(16).toUpperCase().padStart(8, "0") + ").", "ok");
+    });
     $("btnUpload").addEventListener("click", function () { if (ui.client) uploadAll(); });
     $("btnMonitor").addEventListener("click", function () {
       if (!ui.client) return;
@@ -1344,5 +1399,6 @@ if (typeof module !== "undefined" && module.exports) {
     evalPage: evalPage, buildFrameBytes: buildFrameBytes, parseFramesFromBuffer: parseFramesFromBuffer,
     parseInstructionTokens: parseInstructionTokens,
     createVirtualDevice: createVirtualDevice, handleVirtual: handleVirtual, simComputeRelays: simComputeRelays,
+    buildImage: buildImage,
   };
 }

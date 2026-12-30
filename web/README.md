@@ -22,10 +22,15 @@ The virtual transport works in any modern browser.
 1. Pick **Virtual board** (simulator) or **USB serial (WebSerial)**, then **Connect**.
 2. Click a ladder cell, then pick type (I/Q/M/T/C/R/G), number (1..F), NO/NC,
    SHORT or OPEN on the palette. Output cells accept Q/M coils only.
-3. **Download to board**: sends `ST`, then `LW` for all 15 pages
-   (the firmware rejects writes while a program is RUNNING or in secret mode).
-4. **Upload from board**: reads all pages back with `LR`.
-5. **Monitor**: polls contact/coil states (`CR`) and highlights energized elements.
+3. **Build** (GX-style Convert): validates the whole project and compiles all
+   15 pages into a built image with an FNV-1a checksum. Any edit invalidates the
+   build; **Download** rebuilds automatically when stale. **Save built (.bin)**
+   exports the 525-byte compiled image.
+4. **Download to board**: sends `ST`, then `LW` for all 15 pages from the built
+   image (the firmware rejects writes while a program is RUNNING or in secret mode).
+5. **Verify vs board**: reads every page back (`LR`) and compares with the built image.
+6. **Upload from board**: reads all pages back with `LR` into the editor.
+7. **Monitor**: polls contact/coil states (`CR`) and highlights energized elements.
 
 Drag & long-program typing:
 - Drag a palette type/number (or SHORT/OPEN) onto any cell to place it; drag a cell onto
