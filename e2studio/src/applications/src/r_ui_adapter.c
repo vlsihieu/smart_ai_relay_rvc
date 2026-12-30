@@ -222,6 +222,12 @@ static uint8_t           s_ar_sel;        /**< Selected rule index 0..R_APP_MAX_
 static uint8_t           s_ar_top;        /**< First visible rule row in the list. */
 static uint8_t           s_ar_field;      /**< Selected field index 0..UI_AR_FIELD_COUNT-1 in edit mode. */
 
+/* Programmatic PID panel on the AI Detail screen (phase 1: PID rule 1 only; LVGL objects outside EEZ screens.c). */
+static lv_obj_t *        s_pid_panel;
+static lv_obj_t *        s_pid_status;
+static lv_obj_t *        s_pid_btn_en;
+static lv_obj_t *        s_pid_btn_mode;
+
 static uint32_t const    s_ar_pulse_presets[UI_AR_PULSE_PRESET_COUNT] =
 {
     500U, 1000U, 2000U, 3000U, 5000U, 10000U
@@ -1799,6 +1805,154 @@ static void ui_refresh_ai_modules(r_app_snapshot_t const * s)
     ui_bind_hint(SCREEN_ID_AI_MODULES, objects.ai_modules_hint, s, "Details " UI_GLYPH_RIGHT);
 }
 
+static void ui_on_pid_btn(lv_event_t * e)
+{
+    uint32_t const        act = ui_event_arg(e);
+    r_app_snapshot_t const * s;
+    r_pid_rule_t const *     r;
+    int32_t                sp;
+
+    s = R_APP_Runtime_GetSnapshot();
+    if (NULL == s)
+    {
+        return;
+    }
+    r = &s->pid_rule[0];
+
+    switch (act)
+    {
+        case 0U: /* EN toggle */
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_ENABLED, r->enabled ? 0U : 1U));
+            break;
+        case 1U: /* AUTO */
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_AUTOTUNE, 0U);
+            break;
+        case 2U: /* SP- */
+            sp = r->setpoint - 100;
+            if (sp < 0)
+            {
+                sp = 0;
+            }
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_SETPOINT, (uint32_t) sp));
+            break;
+        case 3U: /* SP+ */
+            sp = r->setpoint + 100;
+            if (sp > 4000)
+            {
+                sp = 4000;
+            }
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_SETPOINT, (uint32_t) sp));
+            break;
+        case 4U: /* MODE cycle P -> PI -> PID */
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_MODE,
+                                                          (uint32_t) (((uint32_t) r->mode + 1U) % 3U)));
+            break;
+        case 5U: /* REV toggle */
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_REVERSE, r->reverse ? 0U : 1U));
+            break;
+        default:
+            break;
+    }
+    R_UI_Adapter_Refresh();
+}
+
+static lv_obj_t * ui_pid_make_button(lv_obj_t * parent, lv_coord_t x, char const * text, uint32_t act)
+{
+    lv_obj_t * btn = lv_btn_create(parent);
+    lv_obj_t * lbl = lv_label_create(btn);
+
+    lv_obj_set_pos(btn, x, 20);
+    lv_obj_set_size(btn, 46, 20);
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_label_set_text(lbl, text);
+    lv_obj_center(lbl);
+    ui_bind_click(btn, ui_on_pid_btn, act);
+    return lbl;
+}
+
+static void ui_pid_panel_create(void)
+{
+    lv_obj_t * panel;
+
+    if ((NULL != s_pid_panel) || (NULL == objects.ai_detail))
+    {
+        return;
+    }
+
+    panel = lv_obj_create(objects.ai_detail);
+    lv_obj_set_pos(panel, 8, 168);
+    lv_obj_set_size(panel, 304, 42);
+    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x131c2e), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(panel, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(panel, lv_color_hex(0x2a3446), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(panel, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_radius(panel, 6, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_left(panel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_right(panel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_top(panel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_bottom(panel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    s_pid_status = lv_label_create(panel);
+    lv_obj_set_pos(s_pid_status, 8, 4);
+    lv_obj_set_size(s_pid_status, 288, 12);
+    lv_label_set_long_mode(s_pid_status, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_color(s_pid_status, lv_color_hex(0xe2e8f0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(s_pid_status, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_label_set_text(s_pid_status, "PID1 --");
+
+    s_pid_btn_en   = ui_pid_make_button(panel, 6, "EN", 0U);
+    (void) ui_pid_make_button(panel, 55, "AUTO", 1U);
+    (void) ui_pid_make_button(panel, 104, "SP-", 2U);
+    (void) ui_pid_make_button(panel, 153, "SP+", 3U);
+    s_pid_btn_mode = ui_pid_make_button(panel, 202, "PID", 4U);
+    (void) ui_pid_make_button(panel, 251, "REV", 5U);
+
+    s_pid_panel = panel;
+}
+
+static void ui_refresh_pid_panel(r_app_snapshot_t const * s)
+{
+    r_pid_rule_t const * r = &s->pid_rule[0];
+    char const *         mode_txt;
+    char const *         state_txt;
+    uint32_t             pv = 0U;
+    char                 buff[72];
+
+    if (NULL == s_pid_panel)
+    {
+        ui_pid_panel_create();
+    }
+    if (NULL == s_pid_panel)
+    {
+        return;
+    }
+
+    /* Phase 1 PV mirror: same source/clamp as the engine (AI product count, 0..4000). */
+    if (0U < s->ai_count)
+    {
+        pv = s->ai[0].product_count;
+        if (pv > 4000U)
+        {
+            pv = 4000U;
+        }
+    }
+
+    mode_txt  = (0U == r->mode) ? "P" : ((1U == r->mode) ? "PI" : "PID");
+    state_txt = r->manual ? "MAN" : (r->autotune ? "AUTO" : (r->enabled ? "ON" : "OFF"));
+    (void) snprintf(buff, sizeof(buff), "PID1 %s %s PV %u SP %d OUT %d %s",
+                    r->enabled ? "EN" : "--", state_txt, (unsigned int) pv, (int) r->setpoint,
+                    (int) (r->output + 0.5f), mode_txt);
+    ui_set_text(s_pid_status, buff);
+    ui_set_text(s_pid_btn_en, r->enabled ? "EN ON" : "EN OFF");
+    ui_set_text(s_pid_btn_mode, mode_txt);
+}
+
 static void ui_refresh_ai_detail(r_app_snapshot_t const * s)
 {
     uint32_t idx = (uint32_t) s->ai_selected;
@@ -1948,6 +2102,7 @@ static void ui_refresh_ai_detail(r_app_snapshot_t const * s)
     }
 
     ui_bind_hint(SCREEN_ID_AI_DETAIL, objects.ai_detail_hint, s, "Actions " UI_GLYPH_RIGHT);
+    ui_refresh_pid_panel(s);
 }
 
 /* First visible AI Actions row: the EEZ screen has 4 rows for 6 actions, so the window follows s_sel. */

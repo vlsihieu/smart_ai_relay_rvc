@@ -20,6 +20,7 @@
 
 #include "r_app_runtime.h"
 #include "r_app_engine.h"
+#include "r_app_pid_asm.h"
 #include "r_app_storage.h"
 #include "r_app_state_machine.h"
 #include "r_app_selftest.h"
@@ -76,6 +77,8 @@ typedef struct st_r_app_runtime
     bool     rtc_ready;
     bool     rtc_valid;          /**< RTC oscillator running and time set. */
     bool     ai_started;         /**< Boot probe already attempted; offline auto-retries use the same poll timer. */
+    uint8_t  pid_gain_rule;    /**< PID rule selected by R_APP_CMD_PID_GAIN_SELECT. */
+    uint8_t  pid_gain_field;   /**< Selected gain field (0 kp, 1 ti, 2 td). */
     bool     ai_ready;           /**< HuskyLens service currently open and answering. */
     uint32_t now_ms;             /**< Logical runtime time advanced by measured loop elapsed (ms). */
     uint32_t loop_tick_ms;       /**< LVGL/SysTick timestamp at the previous loop iteration. */
@@ -1728,6 +1731,146 @@ static void runtime_cmd_ai_rule_set(uint32_t arg)
               (unsigned int) s_snap.dirty_program);
 }
 
+static void runtime_cmd_pid_set(uint32_t arg)
+{
+    uint8_t const  rule  = (uint8_t) (arg & 0x07UL);
+    uint8_t const  field = (uint8_t) ((arg >> 3U) & 0x0FUL);
+    uint32_t const value = (arg >> 7U);
+    r_pid_rule_t * r;
+
+    if ((rule >= R_APP_MAX_PID_RULES) || (field >= (uint8_t) R_APP_PID_FIELD_COUNT))
+    {
+        return;
+    }
+
+    r = &s_snap.pid_rule[rule];
+    switch ((r_app_pid_field_t) field)
+    {
+        case R_APP_PID_FIELD_ENABLED:
+            r->enabled = (0U != value);
+            break;
+        case R_APP_PID_FIELD_RELAY:
+            if (value < R_APP_RELAY_COUNT)
+            {
+                r->relay = (uint8_t) value;
+            }
+            break;
+        case R_APP_PID_FIELD_MODE:
+            if (value <= 2U)
+            {
+                r->mode = (uint8_t) value;
+            }
+            break;
+        case R_APP_PID_FIELD_REVERSE:
+            r->reverse = (0U != value);
+            break;
+        case R_APP_PID_FIELD_SETPOINT:
+            r->setpoint = pid_clamp_counts((int32_t) value);
+            break;
+        case R_APP_PID_FIELD_SAMPLE_MS:
+            if (value <= 600000U)
+            {
+                r->sample_ms = value;
+            }
+            break;
+        case R_APP_PID_FIELD_PERIOD_MS:
+            if (value <= 600000U)
+            {
+                r->period_ms = value;
+            }
+            break;
+        case R_APP_PID_FIELD_OUT_MODE:
+            if (value <= 1U)
+            {
+                r->out_mode = (uint8_t) value;
+            }
+            break;
+        case R_APP_PID_FIELD_RELAY_HI:
+            r->relay_hi = pid_clamp_counts((int32_t) value);
+            break;
+        case R_APP_PID_FIELD_RELAY_LO:
+            r->relay_lo = pid_clamp_counts((int32_t) value);
+            break;
+        case R_APP_PID_FIELD_MANUAL:
+            r->manual = (0U != value);
+            break;
+        case R_APP_PID_FIELD_MANUAL_OUTPUT:
+            r->manual_output = pid_clamp_counts((int32_t) value);
+            break;
+        case R_APP_PID_FIELD_PV_SOURCE:
+            if (value <= 2U)
+            {
+                r->pv_source = (uint8_t) value;
+            }
+            break;
+        default:
+            return;
+    }
+    R_APP_Engine_Tick(&s_snap, false, 0U);
+    APP_PRINT("[PID] rule=%u field=%u value=%lu\r\n",
+              (unsigned int) rule,
+              (unsigned int) field,
+              (unsigned long) value);
+}
+
+static void runtime_cmd_pid_gain_select(uint32_t arg)
+{
+    uint8_t const rule  = (uint8_t) (arg & 0xFFUL);
+    uint8_t const field = (uint8_t) ((arg >> 8U) & 0xFFUL);
+
+    if ((rule < R_APP_MAX_PID_RULES) && (field <= 2U))
+    {
+        s_rt.pid_gain_rule  = rule;
+        s_rt.pid_gain_field = field;
+    }
+}
+
+static void runtime_cmd_pid_gain_value(uint32_t arg)
+{
+    float         gain;
+    r_pid_rule_t * r = &s_snap.pid_rule[s_rt.pid_gain_rule];
+
+    (void) memcpy(&gain, &arg, sizeof(gain));
+    switch (s_rt.pid_gain_field)
+    {
+        case 0U:
+            if ((gain >= 0.0f) && (gain <= 100.0f))
+            {
+                r->kp = gain;
+            }
+            break;
+        case 1U:
+            if ((gain >= 0.0f) && (gain <= 600000.0f))
+            {
+                r->ti_ms = gain;
+            }
+            break;
+        case 2U:
+            if ((gain >= 0.0f) && (gain <= 60000.0f))
+            {
+                r->td_ms = gain;
+            }
+            break;
+        default:
+            break;
+    }
+    R_APP_Engine_Tick(&s_snap, false, 0U);
+    APP_PRINT("[PID] gain rule=%u field=%u value=%.3f\r\n",
+              (unsigned int) s_rt.pid_gain_rule,
+              (unsigned int) s_rt.pid_gain_field,
+              (double) gain);
+}
+
+static void runtime_cmd_pid_autotune(uint32_t arg)
+{
+    if (arg < R_APP_MAX_PID_RULES)
+    {
+        s_snap.pid_rule[arg].autotune = true;
+        R_APP_Engine_Tick(&s_snap, false, 0U);
+        APP_PRINT("[PID] autotune requested rule=%lu\r\n", (unsigned long) arg);
+    }
+}
+
 static void runtime_storage_finish_current(r_app_storage_result_t res, uint32_t done_target)
 {
     if (R_APP_STORAGE_OK == res)
@@ -2179,6 +2322,30 @@ static void runtime_drain_commands(void)
             case R_APP_CMD_AI_RULE_SET:
             {
                 runtime_cmd_ai_rule_set(item.arg);
+                break;
+            }
+
+            case R_APP_CMD_PID_SET:
+            {
+                runtime_cmd_pid_set(item.arg);
+                break;
+            }
+
+            case R_APP_CMD_PID_GAIN_SELECT:
+            {
+                runtime_cmd_pid_gain_select(item.arg);
+                break;
+            }
+
+            case R_APP_CMD_PID_GAIN_VALUE:
+            {
+                runtime_cmd_pid_gain_value(item.arg);
+                break;
+            }
+
+            case R_APP_CMD_PID_AUTOTUNE:
+            {
+                runtime_cmd_pid_autotune(item.arg);
                 break;
             }
 

@@ -45,6 +45,30 @@ extern "C" {
     ((((uint32_t) (rule)) & 0x07UL) | ((((uint32_t) (field)) & 0x0FUL) << 3U) |            \
      (((uint32_t) (value)) << 7U))
 
+/** Pack one PID rule field update for R_APP_CMD_PID_SET: rule [0..1], field [0..15], value (25 bits). */
+#define R_APP_PID_PACK(rule, field, value)                                                 \
+    ((((uint32_t) (rule)) & 0x07UL) | ((((uint32_t) (field)) & 0x0FUL) << 3U) |            \
+     (((uint32_t) (value)) << 7U))
+
+/** PID rule fields addressable by R_APP_PID_PACK / R_APP_CMD_PID_SET. */
+typedef enum e_r_app_pid_field
+{
+    R_APP_PID_FIELD_ENABLED = 0,
+    R_APP_PID_FIELD_RELAY,
+    R_APP_PID_FIELD_MODE,
+    R_APP_PID_FIELD_REVERSE,
+    R_APP_PID_FIELD_SETPOINT,
+    R_APP_PID_FIELD_SAMPLE_MS,
+    R_APP_PID_FIELD_PERIOD_MS,
+    R_APP_PID_FIELD_OUT_MODE,
+    R_APP_PID_FIELD_RELAY_HI,
+    R_APP_PID_FIELD_RELAY_LO,
+    R_APP_PID_FIELD_MANUAL,
+    R_APP_PID_FIELD_MANUAL_OUTPUT,
+    R_APP_PID_FIELD_PV_SOURCE,
+    R_APP_PID_FIELD_COUNT
+} r_app_pid_field_t;
+
 /** Save targets for R_APP_CMD_SAVE_CONFIG (storage record is still one A/B record). */
 #define R_APP_SAVE_TARGET_ALL       (0U) /**< Save current config and clear both dirty flags. */
 #define R_APP_SAVE_TARGET_PROGRAM   (1U) /**< Save Program edits; clears program dirty flag. */
@@ -93,7 +117,11 @@ typedef enum e_r_app_cmd
     R_APP_CMD_WIFI_CONNECT_WPS,      /**< arg = 0: connect as a Wi-Fi station via WPS. */
     R_APP_CMD_WIFI_DISCONNECT,       /**< arg = 0: close the CJM410 service and clear the network snapshot. */
     R_APP_CMD_SET_DEVICE_NAME,       /**< arg = 0: apply the staged name (StageName) to snapshot device_name. */
-    R_APP_CMD_SET_RELAY_NAME         /**< arg = relay channel 0..7: apply the staged name to that relay_name. */
+    R_APP_CMD_SET_RELAY_NAME,        /**< arg = relay channel 0..7: apply the staged name to that relay_name. */
+    R_APP_CMD_PID_SET,               /**< arg = R_APP_PID_PACK(rule, field, value): update one PID rule field. */
+    R_APP_CMD_PID_GAIN_SELECT,       /**< arg = rule | field<<8 (gain field 0=kp, 1=ti, 2=td) for the next GAIN_VALUE. */
+    R_APP_CMD_PID_GAIN_VALUE,        /**< arg = float bit pattern of the selected PID gain. */
+    R_APP_CMD_PID_AUTOTUNE           /**< arg = PID rule index: start TP02 auto-tuning. */
 } r_app_cmd_t;
 
 /***********************************************************************************************************************
