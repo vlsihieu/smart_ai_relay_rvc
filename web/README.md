@@ -27,6 +27,13 @@ The virtual transport works in any modern browser.
 4. **Upload from board**: reads all pages back with `LR`.
 5. **Monitor**: polls contact/coil states (`CR`) and highlights energized elements.
 
+Drag & long-program typing:
+- Drag a palette type/number (or SHORT/OPEN) onto any cell to place it; drag a cell onto
+  another cell to move the element; drag a rung label (R1-R3) to swap rows; drag page
+  buttons to reorder pages (note: M-latch scan order changes).
+- Or type a program line in the typing bar (e.g. `I1 I2 i3 =Q1 =M2`, Enter to apply):
+  contacts fill pages in order and advance across pages automatically.
+
 Extras beyond the basic editor: per-cell and per-rung comments (local only, double-click a cell),
 a device watch table with live values and click-to-write for I/Q/M, cross-reference
 (click a watch device to highlight every use), simulator inputs I1?I12, keyboard

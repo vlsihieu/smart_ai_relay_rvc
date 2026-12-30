@@ -145,3 +145,17 @@ main { flex: 1; padding: 10px 12px; min-width: 0; }
   background: #ffffff; color: var(--text); border: 1px solid var(--border);
   border-radius: 3px; padding: 4px 8px; font-size: 12px;
 }
+
+/* --- drag & drop + typing bar --- */
+#typebar { margin: 0 0 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#instrInput {
+  flex: 1; min-width: 260px; background: #ffffff; color: var(--text);
+  border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px;
+  font-family: Consolas, monospace; font-size: 12px;
+}
+#instrHint { color: var(--muted); font-size: 11px; }
+.cell.dragsrc { opacity: .45; }
+.cell.dragover .sym { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+#pageList button.dragover { outline: 2px solid var(--accent); }
+[draggable="true"] { cursor: grab; }
+.runglabel { cursor: grab; }

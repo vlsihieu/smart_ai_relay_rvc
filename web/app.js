@@ -206,6 +206,31 @@ function parseFramesFromBuffer(buf) {
   return { payloads: payloads, rest: rest };
 }
 
+/* Parse a typed instruction line ("I1 i2 =Q1 =M2") into contact/output elements. */
+function parseInstructionTokens(line) {
+  const contacts = [];
+  const outputs = [];
+  const errors = [];
+  String(line).split(/\s+/).filter(Boolean).forEach(function (tok) {
+    let coil = false;
+    let t = tok;
+    if (t[0] === "=") { coil = true; t = t.slice(1); }
+    const m = /^([A-Za-z])([0-9A-Fa-f])$/.exec(t);
+    if (!m) { errors.push("bad token: " + tok); return; }
+    const tyUp = m[1].toUpperCase();
+    const nc = (m[1] >= "a" && m[1] <= "z");
+    const num = charToNum(m[2].toUpperCase());
+    if (coil) {
+      if (tyUp !== "Q" && tyUp !== "M") { errors.push("coil must be Q/M: " + tok); return; }
+      outputs.push({ ty: tyUp, num: num });
+    } else {
+      if (TY_LIST.indexOf(tyUp) < 0) { errors.push("bad contact type: " + tok); return; }
+      contacts.push(contactElem(tyUp, num, nc));
+    }
+  });
+  return { contacts: contacts, outputs: outputs, errors: errors };
+}
+
 /* ---------------- virtual board simulator ---------------- */
 
 const SIM_FB_LEN = { T: 8, C: 8, R: 10, G: 6 };
@@ -504,6 +529,7 @@ if (typeof document !== "undefined") {
     monitorTimer: null,
     monitorState: { inputs: new Array(12).fill(false), relays: new Array(8).fill(false), m: new Array(15).fill(false), fb: { T: {}, C: {}, R: {}, G: {} } },
     xrefDev: null,
+    typCursor: { page: 0, cidx: 0, out: 0 },
   };
 
   function log(msg, cls) {
@@ -542,6 +568,29 @@ if (typeof document !== "undefined") {
         ui.selCell = { type: "in", row: 0, col: 0 };
         renderPageList(); renderGrid(); renderSelInfo();
         $("pageComment").value = ui.project.pages[i].comment || "";
+      });
+      b.draggable = true;
+      b.addEventListener("dragstart", function (ev) {
+        ev.dataTransfer.setData("text/plain", JSON.stringify({ src: "page", idx: i }));
+        ev.dataTransfer.effectAllowed = "move";
+      });
+      b.addEventListener("dragover", function (ev) { ev.preventDefault(); b.classList.add("dragover"); });
+      b.addEventListener("dragleave", function () { b.classList.remove("dragover"); });
+      b.addEventListener("drop", function (ev) {
+        ev.preventDefault();
+        b.classList.remove("dragover");
+        let data = null;
+        try { data = JSON.parse(ev.dataTransfer.getData("text/plain")); } catch (err) { return; }
+        if (!data || data.src !== "page" || data.idx === i) return;
+        const tmp = ui.project.pages[i];
+        ui.project.pages[i] = ui.project.pages[data.idx];
+        ui.project.pages[data.idx] = tmp;
+        ui.dirty.add(i);
+        ui.dirty.add(data.idx);
+        if (ui.selPage === data.idx) ui.selPage = i;
+        markDirty(); renderPageList(); renderGrid(); renderSelInfo();
+        $("pageComment").value = ui.project.pages[ui.selPage].comment || "";
+        log("Pages PG" + (data.idx + 1) + " <-> PG" + (i + 1) + " swapped (M-latch scan order changed).");
       });
       host.appendChild(b);
     });
@@ -665,6 +714,112 @@ if (typeof document !== "undefined") {
     });
   }
 
+  function cloneElem(e) { return (e === null || e === undefined) ? null : JSON.parse(JSON.stringify(e)); }
+
+  function cellElem(page, cell) {
+    return (cell.type === "in") ? page.rows[cell.row][cell.col] : page.outputs[cell.idx];
+  }
+
+  function setCellElem(page, cell, elem) {
+    if (cell.type === "in") page.rows[cell.row][cell.col] = elem;
+    else page.outputs[cell.idx] = elem;
+  }
+
+  function applyPaletteToCellAt(cell) {
+    if (!cell) { log("Select a cell first."); return; }
+    const page = ensurePageMeta(ui.project.pages[ui.selPage]);
+    const p = ui.palette;
+    if (cell.type === "in") {
+      if (p.special === "open") page.rows[cell.row][cell.col] = openElem();
+      else if (p.special === "short") page.rows[cell.row][cell.col] = shortElem();
+      else page.rows[cell.row][cell.col] = contactElem(p.ty, p.num, p.nc);
+    } else {
+      if (p.special === "open") page.outputs[cell.idx] = null;
+      else if (p.special === "short") { log("SHORT is not a valid output element.", "err"); return; }
+      else {
+        if (p.ty !== "Q" && p.ty !== "M") { log("Outputs accept Q/M coils only (palette type " + p.ty + " ignored).", "err"); return; }
+        page.outputs[cell.idx] = { ty: p.ty, num: p.num };
+      }
+    }
+    markDirty();
+    renderGrid(); renderSelInfo();
+  }
+
+  function attachCellDrag(cellEl, cell) {
+    cellEl.draggable = true;
+    cellEl.addEventListener("dragstart", function (ev) {
+      ev.dataTransfer.setData("text/plain", JSON.stringify({ src: "cell", cell: cell }));
+      ev.dataTransfer.effectAllowed = "move";
+      cellEl.classList.add("dragsrc");
+    });
+    cellEl.addEventListener("dragend", function () {
+      cellEl.classList.remove("dragsrc");
+      document.querySelectorAll("#grid .cell.dragover").forEach(function (el) { el.classList.remove("dragover"); });
+    });
+    cellEl.addEventListener("dragover", function (ev) {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "copy";
+      cellEl.classList.add("dragover");
+    });
+    cellEl.addEventListener("dragleave", function () { cellEl.classList.remove("dragover"); });
+    cellEl.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      cellEl.classList.remove("dragover");
+      let data = null;
+      try { data = JSON.parse(ev.dataTransfer.getData("text/plain")); } catch (err) { return; }
+      if (!data) return;
+      ui.selCell = cell;
+      if (data.src === "palette") {
+        applyPaletteToCellAt(cell);
+      } else if (data.src === "cell") {
+        if (!data.cell || data.cell.type !== cell.type) {
+          log("Drag only within contact cells or within output cells.", "err");
+          return;
+        }
+        const page = ensurePageMeta(ui.project.pages[ui.selPage]);
+        const srcElem = cellElem(page, data.cell);
+        const dstElem = cellElem(page, cell);
+        setCellElem(page, cell, cloneElem(srcElem));
+        setCellElem(page, data.cell, dstElem === null ? (cell.type === "out" ? null : openElem()) : cloneElem(dstElem));
+        markDirty(); renderGrid(); renderSelInfo();
+      }
+    });
+  }
+
+  function attachRungDrag(rl, row) {
+    rl.draggable = true;
+    rl.title = "Drag to swap rung rows";
+    rl.addEventListener("dragstart", function (ev) {
+      ev.dataTransfer.setData("text/plain", JSON.stringify({ src: "rung", row: row }));
+      ev.dataTransfer.effectAllowed = "move";
+    });
+    rl.addEventListener("dragover", function (ev) { ev.preventDefault(); });
+    rl.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      let data = null;
+      try { data = JSON.parse(ev.dataTransfer.getData("text/plain")); } catch (err) { return; }
+      if (!data || data.src !== "rung" || data.row === row) return;
+      const page = ensurePageMeta(ui.project.pages[ui.selPage]);
+      const other = data.row;
+      const tmpRow = page.rows[row];
+      page.rows[row] = page.rows[other];
+      page.rows[other] = tmpRow;
+      const tmpC = page.rowComments[row];
+      page.rowComments[row] = page.rowComments[other];
+      page.rowComments[other] = tmpC;
+      for (let c = 0; c < 4; c++) {
+        const k1 = "r" + row + "c" + c;
+        const k2 = "r" + other + "c" + c;
+        const v1 = page.comments[k1];
+        const v2 = page.comments[k2];
+        if (v2 === undefined) delete page.comments[k1]; else page.comments[k1] = v2;
+        if (v1 === undefined) delete page.comments[k2]; else page.comments[k2] = v1;
+      }
+      markDirty(); renderGrid(); renderSelInfo();
+      log("Rungs R" + (other + 1) + " <-> R" + (row + 1) + " swapped on PG" + (ui.selPage + 1));
+    });
+  }
+
   function renderGrid() {
     const grid = $("grid");
     grid.innerHTML = "";
@@ -675,6 +830,7 @@ if (typeof document !== "undefined") {
       const rl = document.createElement("div");
       rl.className = "runglabel";
       rl.textContent = "R" + (r + 1);
+      attachRungDrag(rl, r);
       rowDiv.appendChild(rl);
       row.forEach(function (e, c) {
         const cell = document.createElement("div");
@@ -705,6 +861,7 @@ if (typeof document !== "undefined") {
           if (txt) page.comments[key] = txt; else delete page.comments[key];
           markDirty(); renderGrid();
         });
+        attachCellDrag(cell, { type: "in", row: r, col: c });
         rowDiv.appendChild(cell);
       });
       grid.appendChild(rowDiv);
@@ -750,6 +907,7 @@ if (typeof document !== "undefined") {
         if (txt) page.comments[key] = txt; else delete page.comments[key];
         markDirty(); renderGrid();
       });
+      attachCellDrag(cell, { type: "out", idx: oi });
       outRow.appendChild(cell);
     });
     grid.appendChild(outRow);
@@ -771,22 +929,7 @@ if (typeof document !== "undefined") {
 
   function applyPaletteToCell() {
     if (!ui.selCell) { log("Select a cell first."); return; }
-    const page = ui.project.pages[ui.selPage];
-    const p = ui.palette;
-    if (ui.selCell.type === "in") {
-      if (p.special === "open") page.rows[ui.selCell.row][ui.selCell.col] = openElem();
-      else if (p.special === "short") page.rows[ui.selCell.row][ui.selCell.col] = shortElem();
-      else page.rows[ui.selCell.row][ui.selCell.col] = contactElem(p.ty, p.num, p.nc);
-    } else {
-      if (p.special === "open") page.outputs[ui.selCell.idx] = null;
-      else if (p.special === "short") { log("SHORT is not a valid output element.", "err"); return; }
-      else {
-        if (p.ty !== "Q" && p.ty !== "M") { log("Outputs accept Q/M coils only (palette type " + p.ty + " ignored).", "err"); return; }
-        page.outputs[ui.selCell.idx] = { ty: p.ty, num: p.num };
-      }
-    }
-    markDirty();
-    renderGrid(); renderSelInfo();
+    applyPaletteToCellAt(ui.selCell);
   }
 
   function buildPalette() {
@@ -797,6 +940,12 @@ if (typeof document !== "undefined") {
       b.type = "button"; b.textContent = ty;
       b.dataset.ty = ty;
       if (ty === ui.palette.ty) b.classList.add("active");
+      b.draggable = true;
+      b.addEventListener("dragstart", function (ev) {
+        ui.palette.ty = ty; ui.palette.special = null;
+        ev.dataTransfer.setData("text/plain", JSON.stringify({ src: "palette" }));
+        ev.dataTransfer.effectAllowed = "copy";
+      });
       b.addEventListener("click", function () {
         ui.palette.ty = ty; ui.palette.special = null;
         tg.querySelectorAll("button").forEach(function (x) { x.classList.toggle("active", x === b); });
@@ -812,6 +961,12 @@ if (typeof document !== "undefined") {
       b.type = "button"; b.textContent = ch;
       const n = charToNum(ch);
       b.dataset.num = String(n);
+      b.draggable = true;
+      b.addEventListener("dragstart", function (ev) {
+        ui.palette.num = n; ui.palette.special = null;
+        ev.dataTransfer.setData("text/plain", JSON.stringify({ src: "palette" }));
+        ev.dataTransfer.effectAllowed = "copy";
+      });
       if (n === ui.palette.num) b.classList.add("active");
       b.addEventListener("click", function () {
         ui.palette.num = n; ui.palette.special = null;
@@ -1125,6 +1280,55 @@ if (typeof document !== "undefined") {
       }
       if (k === "Enter" && ui.selCell) applyPaletteToCell();
     });
+    [["btnShort", "short"], ["btnOpenCell", "open"]].forEach(function (pair) {
+      const el = $(pair[0]);
+      el.draggable = true;
+      el.addEventListener("dragstart", function (ev) {
+        ui.palette.special = pair[1];
+        ev.dataTransfer.setData("text/plain", JSON.stringify({ src: "palette" }));
+        ev.dataTransfer.effectAllowed = "copy";
+      });
+    });
+    function applyInstructionLine() {
+      const parsed = parseInstructionTokens($("instrInput").value);
+      parsed.errors.forEach(function (e) { log(e, "err"); });
+      const cur = ui.typCursor;
+      let placedC = 0;
+      let placedO = 0;
+      parsed.contacts.forEach(function (e) {
+        const pg = ensurePageMeta(ui.project.pages[cur.page]);
+        pg.rows[Math.floor(cur.cidx / 4)][cur.cidx % 4] = e;
+        ui.dirty.add(cur.page);
+        placedC++;
+        cur.cidx++;
+        if (cur.cidx >= 12) { cur.cidx = 0; cur.out = 0; cur.page = Math.min(PAGE_COUNT - 1, cur.page + 1); }
+      });
+      parsed.outputs.forEach(function (o) {
+        const pg = ensurePageMeta(ui.project.pages[cur.page]);
+        pg.outputs[cur.out] = o;
+        ui.dirty.add(cur.page);
+        placedO++;
+        cur.out++;
+        if (cur.out >= 4) { cur.out = 0; cur.cidx = 0; cur.page = Math.min(PAGE_COUNT - 1, cur.page + 1); }
+      });
+      ui.selPage = cur.page;
+      markDirty();
+      renderPageList(); renderGrid(); renderSelInfo();
+      $("pageComment").value = ui.project.pages[ui.selPage].comment || "";
+      log("Typed program: " + placedC + " contacts, " + placedO + " coils placed from cursor PG" + (cur.page + 1) + ".");
+    }
+    $("btnInstrApply").addEventListener("click", applyInstructionLine);
+    $("instrInput").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); applyInstructionLine(); }
+    });
+    $("btnInstrReset").addEventListener("click", function () {
+      ui.typCursor = { page: 0, cidx: 0, out: 0 };
+      ui.selPage = 0;
+      ui.selCell = { type: "in", row: 0, col: 0 };
+      renderPageList(); renderGrid(); renderSelInfo();
+      $("pageComment").value = ui.project.pages[0].comment || "";
+      log("Typing cursor reset to PG01.");
+    });
     log("Editor ready. Connect the virtual board or a USB serial board to download/upload.");
   }
 
@@ -1138,6 +1342,7 @@ if (typeof module !== "undefined" && module.exports) {
     defaultPage: defaultPage, defaultProject: defaultProject,
     compilePage: compilePage, parsePage: parsePage, validateProject: validateProject,
     evalPage: evalPage, buildFrameBytes: buildFrameBytes, parseFramesFromBuffer: parseFramesFromBuffer,
+    parseInstructionTokens: parseInstructionTokens,
     createVirtualDevice: createVirtualDevice, handleVirtual: handleVirtual, simComputeRelays: simComputeRelays,
   };
 }
