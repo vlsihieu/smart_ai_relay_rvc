@@ -51,6 +51,10 @@ void pid_gains_q8(float kp, float ti_ms, float td_ms, int32_t sample_ms,
 void pid_auto_gains_convert(int32_t kp_raw, int32_t ti_raw, int32_t td_raw, int32_t sample_ms, int32_t mode,
                             float * p_kp, float * p_ti_ms, float * p_td_ms);
 
+/** TP02 velocity-form PID step (A0/A1/A2); *p_u_prev must init to 2000, *p_e1/*p_e2 to 0. Returns clamped output. */
+int32_t pid_step_velocity(int32_t sp, int32_t pv, int32_t kp_stored, int32_t ti_ts_stored, int32_t td_ts_stored,
+                          int32_t * p_u_prev, int32_t * p_e1, int32_t * p_e2);
+
 #ifdef __cplusplus
 }
 #endif

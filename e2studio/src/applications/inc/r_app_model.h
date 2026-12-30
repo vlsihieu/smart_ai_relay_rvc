@@ -257,8 +257,15 @@ typedef struct st_r_pid_rule
     uint32_t auto_elapsed_ms;/**< Elapsed since auto-tune start (dead/rising time measurement). */
     int32_t  auto_y0;        /**< PV captured at auto-tune start. */
     int32_t  auto_dead_ms;   /**< Measured dead time L [ms] (modified, TP02 formula). */
-    int32_t  pid_integral_i; /**< Assembly PID step integral state (sum of error per sample). */
+    int32_t  pid_u_prev_i;   /**< Velocity-form u(n-1) state (init 2000, stored unclamped as TP02). */
     int32_t  pid_prev_e_i;   /**< Assembly PID step previous error. */
+    int32_t  pid_e2_i;       /**< Velocity-form e(n-2) state. */
+    uint8_t  out_mode;       /**< 0 = time-proportion duty (default), 1 = TP02 relay high/low hysteresis. */
+    int32_t  relay_hi;       /**< Relay ON threshold [counts] for hysteresis output mode. */
+    int32_t  relay_lo;       /**< Relay OFF threshold [counts] for hysteresis output mode. */
+    bool     manual;         /**< Manual mode: output forced to manual_output (no PID compute / auto-tune). */
+    int32_t  manual_output;  /**< Manual output counts 0..4000. */
+    bool     relay_on;       /**< Runtime hysteresis latch for out_mode 1. */
 } r_pid_rule_t;
 
 /** Storage save/load state displayed by Diagnostics and adapter. */

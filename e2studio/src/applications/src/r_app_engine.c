@@ -649,8 +649,10 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
             rule->autotune         = false;
             rule->integral         = 0.0f;
             rule->prev_error       = 0.0f;
-            rule->pid_integral_i   = 0;
+            rule->pid_u_prev_i     = 2000;
             rule->pid_prev_e_i     = 0;
+            rule->pid_e2_i         = 0;
+            rule->relay_on         = false;
             rule->output           = 0.0f;
             rule->sample_accum_ms  = 0U;
             rule->window_accum_ms  = 0U;
@@ -672,7 +674,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         }
 
         /* Auto-tune trigger (TP02 F13 auto mode entry). */
-        if (rule->autotune && (R_PID_STATE_IDLE == rule->state))
+        if ((!rule->manual) && rule->autotune && (R_PID_STATE_IDLE == rule->state))
         {
             int32_t const e0 = pid_auto_e0(sp_counts, pv, rule->reverse ? 1 : 0);
 
@@ -688,15 +690,21 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                 rule->auto_elapsed_ms = 0U;
                 rule->integral        = 0.0f;
                 rule->prev_error      = 0.0f;
-                rule->pid_integral_i  = 0;
-                rule->pid_prev_e_i    = 0;
+                rule->pid_u_prev_i     = 2000;
+                rule->pid_prev_e_i     = 0;
+                rule->pid_e2_i         = 0;
                 rule->state           = (uint8_t) R_PID_STATE_AUTO_WAIT5;
                 APP_PRINT("[PID] autotune start R%u sp=%d y0=%d\r\n",
                           (unsigned int) (rule->relay + 1U), (int) sp_counts, (int) pv);
             }
         }
 
-        if (R_PID_STATE_IDLE != rule->state)
+        if (rule->manual)
+        {
+            /* TP02 manual mode: output forced to the manual value (no PID compute, no auto-tune). */
+            rule->output = (float) pid_clamp_counts(rule->manual_output);
+        }
+        else if (R_PID_STATE_IDLE != rule->state)
         {
             /* Auto-tuning: full output until the 50% crossing, TP02 identification thresholds. */
             rule->output = 4000.0f;
@@ -750,8 +758,9 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                     rule->state            = (uint8_t) R_PID_STATE_IDLE;
                     rule->integral         = 0.0f;
                     rule->prev_error       = 0.0f;
-                    rule->pid_integral_i   = 0;
+                    rule->pid_u_prev_i     = 2000;
                     rule->pid_prev_e_i     = 0;
+                    rule->pid_e2_i         = 0;
                     rule->window_accum_ms  = 0U;
                 }
                 rule->sample_accum_ms = 0U;
@@ -761,28 +770,59 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         {
             /* Normal positional PID via the ARM assembly core (TP02-style fixed point, Q8 gains).
              * The reverse (cooling) direction is folded into the error sign seen by the core. */
-            int32_t kp_q8;
-            int32_t ki_q8;
-            int32_t kd_q8;
+            /* TP02 velocity-form step in the assembly core. Reverse (cooling) mirrors both
+             * SP and PV so the core always sees e = sp - pv with heating sign convention. */
+            int32_t ti_ts = 32767;
+            int32_t const td_ts = (rule->td_ms > 0.0f) ?
+                                  (int32_t) (256.0f * rule->td_ms / (float) sample_ms) : 0;
             int32_t const sp_i = rule->reverse ? (4000 - sp_counts) : sp_counts;
             int32_t const pv_i = rule->reverse ? (4000 - pv) : pv;
 
-            pid_gains_q8(rule->kp, rule->ti_ms, rule->td_ms, (int32_t) sample_ms, &kp_q8, &ki_q8, &kd_q8);
+            if (rule->ti_ms > 0.0f)
+            {
+                ti_ts = 32767 - (int32_t) (256.0f * (float) sample_ms / rule->ti_ms);
+                if (ti_ts < 0)
+                {
+                    ti_ts = 0;
+                }
+                if (ti_ts > 32767)
+                {
+                    ti_ts = 32767;
+                }
+            }
 
-            rule->output          = (float) pid_step_q8(sp_i, pv_i, kp_q8, ki_q8, kd_q8,
-                                                         &rule->pid_integral_i, &rule->pid_prev_e_i);
+            rule->output = (float) pid_step_velocity(sp_i, pv_i, (int32_t) (rule->kp * 256.0f), ti_ts, td_ts,
+                                                     &rule->pid_u_prev_i, &rule->pid_prev_e_i, &rule->pid_e2_i);
             rule->sample_accum_ms = 0U;
         }
 
-        /* Time-proportion relay output over the rule window. */
-        if (rule->window_accum_ms >= period_ms)
+        /* Output stage: TP02 relay high/low hysteresis (out_mode 1) or time-proportion duty (0). */
+        if (1U == rule->out_mode)
         {
-            rule->window_accum_ms %= period_ms;
+            if (rule->output >= (float) rule->relay_hi)
+            {
+                rule->relay_on = true;
+            }
+            else if (rule->output <= (float) rule->relay_lo)
+            {
+                rule->relay_on = false;
+            }
+            if (rule->relay_on)
+            {
+                mask |= (uint8_t) (1U << rule->relay);
+            }
         }
-        if (0 != pid_duty_on((int32_t) rule->window_accum_ms, (int32_t) period_ms,
-                            (int32_t) (rule->output + 0.5f)))
+        else
         {
-            mask |= (uint8_t) (1U << rule->relay);
+            if (rule->window_accum_ms >= period_ms)
+            {
+                rule->window_accum_ms %= period_ms;
+            }
+            if (0 != pid_duty_on((int32_t) rule->window_accum_ms, (int32_t) period_ms,
+                                (int32_t) (rule->output + 0.5f)))
+            {
+                mask |= (uint8_t) (1U << rule->relay);
+            }
         }
     }
 

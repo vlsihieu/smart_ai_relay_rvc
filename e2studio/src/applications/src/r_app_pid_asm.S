@@ -27,6 +27,7 @@
     .global pid_clamp_counts
     .global pid_gains_q8
     .global pid_auto_gains_convert
+    .global pid_step_velocity
 
 /*******************************************************************************
  * int32_t pid_auto_kp_q8(int32_t dead_ms, int32_t rise_ms, int32_t mode)
@@ -418,3 +419,69 @@ pid_auto_gains_convert:
 .Lpid_const_r256:
     .word   0x3A800000         /* 1/256 = 0.00390625f */
     .size pid_auto_gains_convert, .-pid_auto_gains_convert
+
+/*******************************************************************************
+ * int32_t pid_step_velocity(int32_t sp, int32_t pv, int32_t kp_stored, int32_t ti_ts_stored,
+ *                           int32_t td_ts_stored, int32_t * p_u_prev, int32_t * p_e1, int32_t * p_e2)
+ *   TP02 F13 velocity-form PID step (F13_PID_SUB computation):
+ *     A0 = kp*(256 + (32767-ti_ts) + td_ts), A1 = kp*(256 + 2*td_ts), A2 = kp*td_ts
+ *     du = (A0*e - A1*e(n-1) + A2*e(n-2)) >> 16,  u = u_prev + du (stored unclamped, as TP02),
+ *     return value clamped to [0, 4000]. Caller inits *p_u_prev = 2000, *p_e1 = *p_e2 = 0.
+ *   Errors are taken as e = sp - pv (caller mirrors SP/PV for reverse logic).
+ ******************************************************************************/
+    .type pid_step_velocity, %function
+pid_step_velocity:
+    push    {r4-r11, lr}        /* 36 bytes: stack args td_ts/p_u/p_e1/p_e2 at #36/#40/#44/#48 */
+    mov     r5, r2              /* kp_stored */
+    mov     r6, r3              /* ti_ts_stored */
+    ldr     r7, [sp, #36]       /* td_ts_stored */
+    ldr     r8, [sp, #40]       /* p_u_prev */
+    ldr     r9, [sp, #44]       /* p_e1 */
+    ldr     r10, [sp, #48]      /* p_e2 */
+    sub     r4, r0, r1          /* e = sp - pv */
+
+    movw    r2, #32767
+    sub     r2, r2, r6          /* 32767 - ti_ts */
+    add     r2, r2, r7          /* + td_ts */
+    add     r2, r2, #256        /* F0 */
+    mul     r11, r5, r2         /* A0 */
+    smull   r0, r1, r11, r4     /* acc = A0 * e */
+
+    add     r2, r7, r7
+    add     r2, r2, #256
+    mul     r11, r5, r2         /* A1 */
+    ldr     r12, [r9]           /* e(n-1) */
+    smull   r2, r3, r11, r12    /* A1 * e(n-1) */
+    subs    r0, r0, r2
+    sbcs    r1, r1, r3
+
+    mul     r11, r5, r7         /* A2 */
+    ldr     r12, [r10]          /* e(n-2) */
+    smull   r2, r3, r11, r12    /* A2 * e(n-2) */
+    adds    r0, r0, r2
+    adc     r1, r1, r3
+
+    ldr     r3, [r9]            /* history shift: e(n-2) = e(n-1), e(n-1) = e */
+    str     r3, [r10]
+    str     r4, [r9]
+
+    mov     r2, r0, lsr #16     /* du = acc >> 16 (truncation, as TP02) */
+    orr     r2, r2, r1, lsl #16
+
+    ldr     r3, [r8]            /* u(n-1) */
+    add     r3, r3, r2          /* u(n) unclamped */
+    str     r3, [r8]
+
+    cmp     r3, #0
+    blt     .Lvel_zero
+    movw    r1, #4000
+    cmp     r3, r1
+    ble     .Lvel_out
+    mov     r3, r1
+    b       .Lvel_out
+.Lvel_zero:
+    mov     r3, #0
+.Lvel_out:
+    mov     r0, r3
+    pop     {r4-r11, pc}
+    .size pid_step_velocity, .-pid_step_velocity
