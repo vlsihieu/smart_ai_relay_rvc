@@ -24,6 +24,9 @@
     .global pid_duty_on
     .global pid_auto_e0
     .global pid_auto_thresholds
+    .global pid_clamp_counts
+    .global pid_gains_q8
+    .global pid_auto_gains_convert
 
 /*******************************************************************************
  * int32_t pid_auto_kp_q8(int32_t dead_ms, int32_t rise_ms, int32_t mode)
@@ -290,3 +293,128 @@ pid_auto_thresholds:
     str     r1, [r7]
     pop     {r4-r7, pc}
     .size pid_auto_thresholds, .-pid_auto_thresholds
+
+/*******************************************************************************
+ * int32_t pid_clamp_counts(int32_t v)  -- clamp to the TP02 count range [0, 4000].
+ ******************************************************************************/
+    .type pid_clamp_counts, %function
+pid_clamp_counts:
+    cmp     r0, #0
+    blt     .Lclamp_lo
+    movw    r1, #4000
+    cmp     r0, r1
+    ble     .Lclamp_done
+    mov     r0, r1
+    bx      lr
+.Lclamp_lo:
+    mov     r0, #0
+.Lclamp_done:
+    bx      lr
+    .size pid_clamp_counts, .-pid_clamp_counts
+
+/*******************************************************************************
+ * void pid_gains_q8(float kp, float ti_ms, float td_ms, int32_t sample_ms,
+ *                   int32_t * p_kp_q8, int32_t * p_ki_q8, int32_t * p_kd_q8)
+ *   Convert engineering gains to Q8: kp_q8 = Kp*256, ki_q8 = Kp*256*Ts/Ti, kd_q8 = Kp*256*Td/Ts.
+ *   Zero gain terms are emitted when ti_ms/td_ms are not positive. Precondition: sample_ms > 0.
+ ******************************************************************************/
+    .type pid_gains_q8, %function
+pid_gains_q8:
+    ldr     r12, .Lpid_const_256
+    vmov.f32 s3, r12
+    vmul.f32 s3, s0, s3        /* Kp * 256 */
+    vcvt.s32.f32 s3, s3
+    vmov.f32 r12, s3
+    str     r12, [r1]          /* kp_q8 */
+    vmov.f32 s4, r0
+    vcvt.f32.s32 s4, s4        /* (float) sample_ms */
+    vcmp.f32 s1, #0.0
+    vmrs    APSR_nzcv, fpscr
+    ble     .Lgki_zero
+    vmul.f32 s3, s3, s4        /* Kp*256*Ts */
+    vdiv.f32 s3, s3, s1        /* / Ti */
+    vcvt.s32.f32 s3, s3
+    vmov.f32 r12, s3
+    str     r12, [r2]
+    b       .Lkd
+.Lgki_zero:
+    mov     r12, #0
+    str     r12, [r2]
+.Lkd:
+    vcmp.f32 s2, #0.0
+    vmrs    APSR_nzcv, fpscr
+    ble     .Lkd_zero
+    ldr     r12, .Lpid_const_256
+    vmov.f32 s3, r12
+    vmul.f32 s3, s0, s3        /* Kp * 256 */
+    vmul.f32 s3, s3, s2        /* * Td */
+    vdiv.f32 s3, s3, s4        /* / Ts */
+    vcvt.s32.f32 s3, s3
+    vmov.f32 r12, s3
+    str     r12, [r3]
+    bx      lr
+.Lkd_zero:
+    mov     r12, #0
+    str     r12, [r3]
+    bx      lr
+.Lpid_const_256:
+    .word   0x43800000         /* 256.0f */
+    .size pid_gains_q8, .-pid_gains_q8
+
+/*******************************************************************************
+ * void pid_auto_gains_convert(int32_t kp_raw, int32_t ti_raw, int32_t td_raw, int32_t sample_ms,
+ *                             int32_t mode, float * p_kp, float * p_ti_ms, float * p_td_ms)
+ *   Convert TP02 stored gain units to engineering floats: kp = kp_raw/256,
+ *   ti = (ti_raw/256)*Ts (0 for P mode), td = (td_raw/256)*Ts (0 unless PID mode).
+ ******************************************************************************/
+    .type pid_auto_gains_convert, %function
+pid_auto_gains_convert:
+    push    {r4-r9, lr}        /* 28 bytes: stack args afterwards at [sp, #28/#32/#36/#40] */
+    mov     r4, r0             /* kp_raw */
+    mov     r5, r1             /* ti_raw */
+    mov     r6, r2             /* td_raw */
+    mov     r7, r3             /* sample_ms */
+    ldr     r8, [sp, #28]      /* mode */
+    ldr     r9, [sp, #32]      /* p_kp */
+    ldr     r12, .Lpid_const_r256
+    vmov.f32 s4, r12           /* 1/256 */
+    vmov.f32 s3, r4
+    vcvt.f32.s32 s3, s3
+    vmul.f32 s3, s3, s4        /* kp_raw / 256 */
+    vstr    s3, [r9]
+    ldr     r9, [sp, #36]      /* p_ti_ms */
+    cmp     r8, #0
+    beq     .Lgti_zero
+    vmov.f32 s3, r5
+    vcvt.f32.s32 s3, s3
+    vmul.f32 s3, s3, s4
+    vmov.f32 s5, r7
+    vcvt.f32.s32 s5, s5
+    vmul.f32 s3, s3, s5
+    vstr    s3, [r9]
+    b       .Lgtd
+.Lgti_zero:
+    mov     r12, #0
+    vmov.f32 s3, r12
+    vstr    s3, [r9]
+.Lgtd:
+    ldr     r9, [sp, #40]      /* p_td_ms */
+    cmp     r8, #2
+    bne     .Lgtd_zero
+    vmov.f32 s3, r6
+    vcvt.f32.s32 s3, s3
+    vmul.f32 s3, s3, s4
+    vmov.f32 s5, r7
+    vcvt.f32.s32 s5, s5
+    vmul.f32 s3, s3, s5
+    vstr    s3, [r9]
+    b       .Lgdone
+.Lgtd_zero:
+    mov     r12, #0
+    vmov.f32 s3, r12
+    vstr    s3, [r9]
+.Lgdone:
+    pop     {r4-r9, pc}
+.Lpid_const_r256:
+    .word   0x3A800000         /* 1/256 = 0.00390625f */
+    .size pid_auto_gains_convert, .-pid_auto_gains_convert

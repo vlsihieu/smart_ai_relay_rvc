@@ -616,11 +616,6 @@ static void engine_evaluate_ai_rules(r_app_snapshot_t * snap, uint32_t elapsed_m
  *  values. PV/setpoint/output use TP02-like 0..4000 counts; output drives the relay by
  *  time-proportion over the rule window through the normal R_SRC_RULE arbitration.
  **********************************************************************************************************************/
-static float engine_pid_clampf(float v, float lo, float hi)
-{
-    return (v < lo) ? lo : ((v > hi) ? hi : v);
-}
-
 static int32_t engine_pid_read_pv(r_app_snapshot_t const * snap)
 {
     uint32_t pv = 0U;
@@ -644,7 +639,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
     {
         r_pid_rule_t * rule = &snap->pid_rule[i];
         int32_t        pv;
-        float          sp;
+        int32_t        sp_counts;
         uint32_t       sample_ms;
         uint32_t       period_ms;
 
@@ -665,7 +660,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
 
         active |= (uint8_t) (1U << i);
         pv        = engine_pid_read_pv(snap);
-        sp        = engine_pid_clampf((float) rule->setpoint, 0.0f, 4000.0f);
+        sp_counts = pid_clamp_counts(rule->setpoint);
         sample_ms = (0U != rule->sample_ms) ? rule->sample_ms : 100U;
         period_ms = (0U != rule->period_ms) ? rule->period_ms : 2000U;
 
@@ -679,7 +674,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         /* Auto-tune trigger (TP02 F13 auto mode entry). */
         if (rule->autotune && (R_PID_STATE_IDLE == rule->state))
         {
-            int32_t const e0 = pid_auto_e0((int32_t) (sp + 0.5f), pv, rule->reverse ? 1 : 0);
+            int32_t const e0 = pid_auto_e0(sp_counts, pv, rule->reverse ? 1 : 0);
 
             if (e0 <= 20)
             {
@@ -697,7 +692,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                 rule->pid_prev_e_i    = 0;
                 rule->state           = (uint8_t) R_PID_STATE_AUTO_WAIT5;
                 APP_PRINT("[PID] autotune start R%u sp=%d y0=%d\r\n",
-                          (unsigned int) (rule->relay + 1U), (int) sp, (int) pv);
+                          (unsigned int) (rule->relay + 1U), (int) sp_counts, (int) pv);
             }
         }
 
@@ -710,7 +705,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                 int32_t t5;
                 int32_t t50;
 
-                pid_auto_thresholds(rule->auto_y0, (int32_t) (sp + 0.5f), rule->reverse ? 1 : 0, &t5, &t50);
+                pid_auto_thresholds(rule->auto_y0, sp_counts, rule->reverse ? 1 : 0, &t5, &t50);
                 bool const crossed5  = rule->reverse ? (pv <= t5) : (pv >= t5);
                 bool const crossed50 = rule->reverse ? (pv <= t50) : (pv >= t50);
 
@@ -718,7 +713,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                 {
                     /* TP02 modification formula in the assembly core. */
                     int32_t const dead_ms = pid_auto_modify_ms((int32_t) rule->auto_elapsed_ms,
-                                                               (int32_t) (sp + 0.5f), rule->auto_y0,
+                                                               sp_counts, rule->auto_y0,
                                                                rule->reverse ? 1 : 0);
 
                     rule->auto_dead_ms = (dead_ms < 1) ? 1 : dead_ms;
@@ -727,7 +722,7 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                 else if ((R_PID_STATE_AUTO_WAIT50 == rule->state) && crossed50)
                 {
                     int32_t const total_mod = pid_auto_modify_ms((int32_t) rule->auto_elapsed_ms,
-                                                                 (int32_t) (sp + 0.5f), rule->auto_y0,
+                                                                 sp_counts, rule->auto_y0,
                                                                  rule->reverse ? 1 : 0);
                     int32_t const dead      = rule->auto_dead_ms;
                     int32_t const rise      = total_mod - dead;
@@ -740,11 +735,8 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
                         int32_t const ti_raw = pid_auto_ti_ts(rule->auto_dead_ms, (int32_t) sample_ms, (int32_t) rule->mode);
                         int32_t const td_raw = pid_auto_td_ts(rule->auto_dead_ms, (int32_t) sample_ms);
 
-                        rule->kp    = (float) kp_raw / 256.0f;
-                        rule->ti_ms = (R_PID_MODE_P == rule->mode) ? 0.0f :
-                                      (((float) ti_raw / 256.0f) * (float) sample_ms);
-                        rule->td_ms = (R_PID_MODE_PID == rule->mode) ?
-                                      (((float) td_raw / 256.0f) * (float) sample_ms) : 0.0f;
+                        pid_auto_gains_convert(kp_raw, ti_raw, td_raw, (int32_t) sample_ms,
+                                               (int32_t) rule->mode, &rule->kp, &rule->ti_ms, &rule->td_ms);
                         APP_PRINT("[PID] autotune done R%u L=%.0fms dT=%.0fms Kp=%.3f Ti=%.0fms Td=%.0fms\r\n",
                                   (unsigned int) (rule->relay + 1U), (double) dead, (double) rise,
                                   (double) rule->kp, (double) rule->ti_ms, (double) rule->td_ms);
@@ -769,13 +761,13 @@ static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
         {
             /* Normal positional PID via the ARM assembly core (TP02-style fixed point, Q8 gains).
              * The reverse (cooling) direction is folded into the error sign seen by the core. */
-            int32_t const kp_q8 = (int32_t) (rule->kp * 256.0f);
-            int32_t const ki_q8 = (rule->ti_ms > 0.0f) ?
-                                  (int32_t) (rule->kp * 256.0f * (float) sample_ms / rule->ti_ms) : 0;
-            int32_t const kd_q8 = (rule->td_ms > 0.0f) ?
-                                  (int32_t) (rule->kp * 256.0f * rule->td_ms / (float) sample_ms) : 0;
-            int32_t const sp_i  = rule->reverse ? (int32_t) (4000.0f - sp + 0.5f) : (int32_t) (sp + 0.5f);
-            int32_t const pv_i  = rule->reverse ? (int32_t) (4000.0f - (float) pv) : pv;
+            int32_t kp_q8;
+            int32_t ki_q8;
+            int32_t kd_q8;
+            int32_t const sp_i = rule->reverse ? (4000 - sp_counts) : sp_counts;
+            int32_t const pv_i = rule->reverse ? (4000 - pv) : pv;
+
+            pid_gains_q8(rule->kp, rule->ti_ms, rule->td_ms, (int32_t) sample_ms, &kp_q8, &ki_q8, &kd_q8);
 
             rule->output          = (float) pid_step_q8(sp_i, pv_i, kp_q8, ki_q8, kd_q8,
                                                          &rule->pid_integral_i, &rule->pid_prev_e_i);
