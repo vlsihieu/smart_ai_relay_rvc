@@ -39,6 +39,18 @@ Có nhiều cách:
   - Kéo nhãn hàng (R1–R3) để tráo thứ tự hàng (comment đi theo hàng).
   - Kéo nút trang (PG01–PG0F) để tráo trang (lưu ý thứ tự quét M thay đổi).
 
+Ví dụ drag-leader (minh họa) — trang PG01:
+
+- Kéo nút palette `I1` (type I, số 1) thả vào ô R1C1.
+- Kéo nút palette `i2` (type I, số 2, NC — chữ thường) thả vào ô R1C2.
+- Kéo nút `SHORT` thả vào ô R1C3.
+- Kéo nút coil `Q1` (coil Q, số 1) thả vào ô đầu ra 1.
+
+Mỗi trang có đúng 3 hàng (R1–R3), mỗi hàng 4 ô tiếp điểm (không có R4, R5).
+Kết quả trang PG01 (block 35 ký tự): `I1i2--  0        0        0Q1O O O `
+(chữ thường `i2` = NC; `-` = short; ô R1C4 và các hàng R2, R3 trống;
+đầu ra 2–4 trống).
+
 Định nghĩa phần tử (phase 1):
 
 - Mỗi trang = OR của 3 hàng; mỗi hàng = AND của 4 elements.
