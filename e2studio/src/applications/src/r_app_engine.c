@@ -22,6 +22,43 @@
 
 #include "r_app_engine.h"
 #include "r_app_pid_asm.h"
+
+/* The assembly core (pid_evaluate_core) accesses r_pid_rule_t by hardcoded field offsets;
+ * these asserts fail the build loudly if the model layout ever drifts from the .S contract. */
+_Static_assert(offsetof(r_pid_rule_t, enabled) == 0U, "pid asm offset: enabled");
+_Static_assert(offsetof(r_pid_rule_t, pv_source) == 1U, "pid asm offset: pv_source");
+_Static_assert(offsetof(r_pid_rule_t, mode) == 2U, "pid asm offset: mode");
+_Static_assert(offsetof(r_pid_rule_t, reverse) == 3U, "pid asm offset: reverse");
+_Static_assert(offsetof(r_pid_rule_t, relay) == 4U, "pid asm offset: relay");
+_Static_assert(offsetof(r_pid_rule_t, setpoint) == 8U, "pid asm offset: setpoint");
+_Static_assert(offsetof(r_pid_rule_t, kp) == 12U, "pid asm offset: kp");
+_Static_assert(offsetof(r_pid_rule_t, ti_ms) == 16U, "pid asm offset: ti_ms");
+_Static_assert(offsetof(r_pid_rule_t, td_ms) == 20U, "pid asm offset: td_ms");
+_Static_assert(offsetof(r_pid_rule_t, sample_ms) == 24U, "pid asm offset: sample_ms");
+_Static_assert(offsetof(r_pid_rule_t, period_ms) == 28U, "pid asm offset: period_ms");
+_Static_assert(offsetof(r_pid_rule_t, autotune) == 32U, "pid asm offset: autotune");
+_Static_assert(offsetof(r_pid_rule_t, state) == 33U, "pid asm offset: state");
+_Static_assert(offsetof(r_pid_rule_t, integral) == 36U, "pid asm offset: integral");
+_Static_assert(offsetof(r_pid_rule_t, prev_error) == 40U, "pid asm offset: prev_error");
+_Static_assert(offsetof(r_pid_rule_t, output) == 44U, "pid asm offset: output");
+_Static_assert(offsetof(r_pid_rule_t, sample_accum_ms) == 48U, "pid asm offset: sample_accum_ms");
+_Static_assert(offsetof(r_pid_rule_t, window_accum_ms) == 52U, "pid_accum offset: window_accum_ms");
+_Static_assert(offsetof(r_pid_rule_t, auto_elapsed_ms) == 56U, "pid asm offset: auto_elapsed_ms");
+_Static_assert(offsetof(r_pid_rule_t, auto_y0) == 60U, "pid asm offset: auto_y0");
+_Static_assert(offsetof(r_pid_rule_t, auto_dead_ms) == 64U, "pid asm offset: auto_dead_ms");
+_Static_assert(offsetof(r_pid_rule_t, pid_u_prev_i) == 68U, "pid asm offset: pid_u_prev_i");
+_Static_assert(offsetof(r_pid_rule_t, pid_prev_e_i) == 72U, "pid asm offset: pid_prev_e_i");
+_Static_assert(offsetof(r_pid_rule_t, pid_e2_i) == 76U, "pid asm offset: pid_e2_i");
+_Static_assert(offsetof(r_pid_rule_t, out_mode) == 80U, "pid asm offset: out_mode");
+_Static_assert(offsetof(r_pid_rule_t, relay_hi) == 84U, "pid asm offset: relay_hi");
+_Static_assert(offsetof(r_pid_rule_t, relay_lo) == 88U, "pid asm offset: relay_lo");
+_Static_assert(offsetof(r_pid_rule_t, manual) == 92U, "pid asm offset: manual");
+_Static_assert(offsetof(r_pid_rule_t, manual_output) == 96U, "pid asm offset: manual_output");
+_Static_assert(offsetof(r_pid_rule_t, relay_on) == 100U, "pid asm offset: relay_on");
+_Static_assert(offsetof(r_pid_rule_t, auto_rise_ms) == 104U, "pid asm offset: auto_rise_ms");
+_Static_assert(sizeof(r_pid_rule_t) == 108U, "pid asm offset: sizeof(r_pid_rule_t)");
+_Static_assert((int) R_PID_STATE_AUTO_WAIT5 == 1, "pid asm state value: WAIT5");
+_Static_assert((int) R_PID_STATE_AUTO_WAIT50 == 2, "pid asm state value: WAIT50");
 #include "r_app_selftest.h"
 #include "r_relay_service.h"
 #include "common_utils.h"
@@ -631,203 +668,49 @@ static int32_t engine_pid_read_pv(r_app_snapshot_t const * snap)
 
 static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)
 {
-    uint8_t mask   = 0U;
-    uint8_t active = 0U;
+    uint8_t  mask   = 0U;
+    uint8_t  active = 0U;
+    uint32_t events = 0U;
     uint32_t i;
+
+    /* TP02-style evaluation (state machine, auto-tune, PID step, duty/hysteresis output)
+     * runs in the ARM assembly core; this wrapper feeds it the PV, reports the autotune
+     * transition events and applies the resulting relay mask via the RULE arbitration. */
+    pid_evaluate_core(snap->pid_rule, R_APP_MAX_PID_RULES, engine_pid_read_pv(snap), elapsed_ms,
+                      &mask, &active, &events);
+    snap->pid_active_mask = active;
+    snap->pid_relay_mask  = mask;
 
     for (i = 0U; i < R_APP_MAX_PID_RULES; i++)
     {
-        r_pid_rule_t * rule = &snap->pid_rule[i];
-        int32_t        pv;
-        int32_t        sp_counts;
-        uint32_t       sample_ms;
-        uint32_t       period_ms;
+        uint32_t const       ev = (events >> (i * 3U)) & 0x7U;
+        r_pid_rule_t const * r  = &snap->pid_rule[i];
 
-        if ((!rule->enabled) || (rule->relay >= R_APP_RELAY_COUNT))
+        if (1U == ev)
         {
-            rule->state            = (uint8_t) R_PID_STATE_IDLE;
-            rule->autotune         = false;
-            rule->integral         = 0.0f;
-            rule->prev_error       = 0.0f;
-            rule->pid_u_prev_i     = 2000;
-            rule->pid_prev_e_i     = 0;
-            rule->pid_e2_i         = 0;
-            rule->relay_on         = false;
-            rule->output           = 0.0f;
-            rule->sample_accum_ms  = 0U;
-            rule->window_accum_ms  = 0U;
-            rule->auto_elapsed_ms  = 0U;
-            continue;
+            APP_PRINT("[PID] autotune start R%u sp=%d y0=%d\r\n",
+                      (unsigned int) (r->relay + 1U), (int) pid_clamp_counts(r->setpoint), (int) r->auto_y0);
         }
-
-        active |= (uint8_t) (1U << i);
-        pv        = engine_pid_read_pv(snap);
-        sp_counts = pid_clamp_counts(rule->setpoint);
-        sample_ms = (0U != rule->sample_ms) ? rule->sample_ms : 100U;
-        period_ms = (0U != rule->period_ms) ? rule->period_ms : 2000U;
-
-        rule->sample_accum_ms += elapsed_ms;
-        rule->window_accum_ms += elapsed_ms;
-        if (R_PID_STATE_IDLE != rule->state)
+        else if (2U == ev)
         {
-            rule->auto_elapsed_ms += elapsed_ms;
+            APP_PRINT("[PID] autotune done R%u L=%dms dT=%dms Kp=%.3f Ti=%.0fms Td=%.0fms\r\n",
+                      (unsigned int) (r->relay + 1U), (int) r->auto_dead_ms, (int) r->auto_rise_ms,
+                      (double) r->kp, (double) r->ti_ms, (double) r->td_ms);
         }
-
-        /* Auto-tune trigger (TP02 F13 auto mode entry). */
-        if ((!rule->manual) && rule->autotune && (R_PID_STATE_IDLE == rule->state))
+        else if (3U == ev)
         {
-            int32_t const e0 = pid_auto_e0(sp_counts, pv, rule->reverse ? 1 : 0);
-
-            if (e0 <= 20)
-            {
-                rule->autotune = false;
-                APP_PRINT("[PID] autotune R%u aborted: step too small (e0=%.1f)\r\n",
-                          (unsigned int) (rule->relay + 1U), (double) e0);
-            }
-            else
-            {
-                rule->auto_y0         = pv;
-                rule->auto_elapsed_ms = 0U;
-                rule->integral        = 0.0f;
-                rule->prev_error      = 0.0f;
-                rule->pid_u_prev_i     = 2000;
-                rule->pid_prev_e_i     = 0;
-                rule->pid_e2_i         = 0;
-                rule->state           = (uint8_t) R_PID_STATE_AUTO_WAIT5;
-                APP_PRINT("[PID] autotune start R%u sp=%d y0=%d\r\n",
-                          (unsigned int) (rule->relay + 1U), (int) sp_counts, (int) pv);
-            }
+            APP_PRINT("[PID] autotune R%u aborted: bad identification (L=%d dT=%d)\r\n",
+                      (unsigned int) (r->relay + 1U), (int) r->auto_dead_ms, (int) r->auto_rise_ms);
         }
-
-        if (rule->manual)
+        else if (4U == ev)
         {
-            /* TP02 manual mode: output forced to the manual value (no PID compute, no auto-tune). */
-            rule->output = (float) pid_clamp_counts(rule->manual_output);
-        }
-        else if (R_PID_STATE_IDLE != rule->state)
-        {
-            /* Auto-tuning: full output until the 50% crossing, TP02 identification thresholds. */
-            rule->output = 4000.0f;
-            if (rule->sample_accum_ms >= sample_ms)
-            {
-                int32_t t5;
-                int32_t t50;
-
-                pid_auto_thresholds(rule->auto_y0, sp_counts, rule->reverse ? 1 : 0, &t5, &t50);
-                bool const crossed5  = rule->reverse ? (pv <= t5) : (pv >= t5);
-                bool const crossed50 = rule->reverse ? (pv <= t50) : (pv >= t50);
-
-                if ((R_PID_STATE_AUTO_WAIT5 == rule->state) && crossed5)
-                {
-                    /* TP02 modification formula in the assembly core. */
-                    int32_t const dead_ms = pid_auto_modify_ms((int32_t) rule->auto_elapsed_ms,
-                                                               sp_counts, rule->auto_y0,
-                                                               rule->reverse ? 1 : 0);
-
-                    rule->auto_dead_ms = (dead_ms < 1) ? 1 : dead_ms;
-                    rule->state        = (uint8_t) R_PID_STATE_AUTO_WAIT50;
-                }
-                else if ((R_PID_STATE_AUTO_WAIT50 == rule->state) && crossed50)
-                {
-                    int32_t const total_mod = pid_auto_modify_ms((int32_t) rule->auto_elapsed_ms,
-                                                                 sp_counts, rule->auto_y0,
-                                                                 rule->reverse ? 1 : 0);
-                    int32_t const dead      = rule->auto_dead_ms;
-                    int32_t const rise      = total_mod - dead;
-
-                    if ((dead >= 1) && (rise > 0))
-                    {
-                        /* TP02 gain formulas in the ARM assembly core; raws are TP02 stored units. */
-                        int32_t const kp_raw = pid_auto_kp_q8(dead, rise,
-                                                              (int32_t) rule->mode);
-                        int32_t const ti_raw = pid_auto_ti_ts(rule->auto_dead_ms, (int32_t) sample_ms, (int32_t) rule->mode);
-                        int32_t const td_raw = pid_auto_td_ts(rule->auto_dead_ms, (int32_t) sample_ms);
-
-                        pid_auto_gains_convert(kp_raw, ti_raw, td_raw, (int32_t) sample_ms,
-                                               (int32_t) rule->mode, &rule->kp, &rule->ti_ms, &rule->td_ms);
-                        APP_PRINT("[PID] autotune done R%u L=%.0fms dT=%.0fms Kp=%.3f Ti=%.0fms Td=%.0fms\r\n",
-                                  (unsigned int) (rule->relay + 1U), (double) dead, (double) rise,
-                                  (double) rule->kp, (double) rule->ti_ms, (double) rule->td_ms);
-                    }
-                    else
-                    {
-                        APP_PRINT("[PID] autotune R%u aborted: bad identification (L=%.0f dT=%.0f)\r\n",
-                                  (unsigned int) (rule->relay + 1U), (double) dead, (double) rise);
-                    }
-                    rule->autotune         = false;
-                    rule->state            = (uint8_t) R_PID_STATE_IDLE;
-                    rule->integral         = 0.0f;
-                    rule->prev_error       = 0.0f;
-                    rule->pid_u_prev_i     = 2000;
-                    rule->pid_prev_e_i     = 0;
-                    rule->pid_e2_i         = 0;
-                    rule->window_accum_ms  = 0U;
-                }
-                rule->sample_accum_ms = 0U;
-            }
-        }
-        else if (rule->sample_accum_ms >= sample_ms)
-        {
-            /* Normal positional PID via the ARM assembly core (TP02-style fixed point, Q8 gains).
-             * The reverse (cooling) direction is folded into the error sign seen by the core. */
-            /* TP02 velocity-form step in the assembly core. Reverse (cooling) mirrors both
-             * SP and PV so the core always sees e = sp - pv with heating sign convention. */
-            int32_t ti_ts = 32767;
-            int32_t const td_ts = (rule->td_ms > 0.0f) ?
-                                  (int32_t) (256.0f * rule->td_ms / (float) sample_ms) : 0;
-            int32_t const sp_i = rule->reverse ? (4000 - sp_counts) : sp_counts;
-            int32_t const pv_i = rule->reverse ? (4000 - pv) : pv;
-
-            if (rule->ti_ms > 0.0f)
-            {
-                ti_ts = 32767 - (int32_t) (256.0f * (float) sample_ms / rule->ti_ms);
-                if (ti_ts < 0)
-                {
-                    ti_ts = 0;
-                }
-                if (ti_ts > 32767)
-                {
-                    ti_ts = 32767;
-                }
-            }
-
-            rule->output = (float) pid_step_velocity(sp_i, pv_i, (int32_t) (rule->kp * 256.0f), ti_ts, td_ts,
-                                                     &rule->pid_u_prev_i, &rule->pid_prev_e_i, &rule->pid_e2_i);
-            rule->sample_accum_ms = 0U;
-        }
-
-        /* Output stage: TP02 relay high/low hysteresis (out_mode 1) or time-proportion duty (0). */
-        if (1U == rule->out_mode)
-        {
-            if (rule->output >= (float) rule->relay_hi)
-            {
-                rule->relay_on = true;
-            }
-            else if (rule->output <= (float) rule->relay_lo)
-            {
-                rule->relay_on = false;
-            }
-            if (rule->relay_on)
-            {
-                mask |= (uint8_t) (1U << rule->relay);
-            }
-        }
-        else
-        {
-            if (rule->window_accum_ms >= period_ms)
-            {
-                rule->window_accum_ms %= period_ms;
-            }
-            if (0 != pid_duty_on((int32_t) rule->window_accum_ms, (int32_t) period_ms,
-                                (int32_t) (rule->output + 0.5f)))
-            {
-                mask |= (uint8_t) (1U << rule->relay);
-            }
+            int32_t const e0 = pid_auto_e0(pid_clamp_counts(r->setpoint), engine_pid_read_pv(snap),
+                                           r->reverse ? 1 : 0);
+            APP_PRINT("[PID] autotune R%u aborted: step too small (e0=%.1f)\r\n",
+                      (unsigned int) (r->relay + 1U), (double) e0);
         }
     }
 
-    snap->pid_active_mask = active;
-    snap->pid_relay_mask  = mask;
     if (mask != s_pid_relay_mask)
     {
         s_pid_relay_mask = mask;

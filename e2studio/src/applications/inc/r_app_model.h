@@ -266,6 +266,7 @@ typedef struct st_r_pid_rule
     bool     manual;         /**< Manual mode: output forced to manual_output (no PID compute / auto-tune). */
     int32_t  manual_output;  /**< Manual output counts 0..4000. */
     bool     relay_on;       /**< Runtime hysteresis latch for out_mode 1. */
+    int32_t  auto_rise_ms;   /**< Rising time dT [ms] from last auto-tune identification (diagnostics). */
 } r_pid_rule_t;
 
 /** Storage save/load state displayed by Diagnostics and adapter. */

@@ -27,6 +27,7 @@
     .global pid_clamp_counts
     .global pid_gains_q8
     .global pid_auto_gains_convert
+    .global pid_evaluate_core
     .global pid_step_velocity
 
 /*******************************************************************************
@@ -485,3 +486,399 @@ pid_step_velocity:
     mov     r0, r3
     pop     {r4-r11, pc}
     .size pid_step_velocity, .-pid_step_velocity
+
+/*******************************************************************************
+ * void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t pv, uint32_t elapsed_ms,
+ *                        uint8_t * p_mask, uint8_t * p_active, uint32_t * p_events)
+ *   TP02 F13-style per-rule evaluation: disabled reset, manual override, auto-tune state
+ *   machine (5%/50% crossings, TP02 modification + gain calls) and normal velocity-form PID
+ *   via pid_step_velocity, then relay hysteresis (out_mode 1) or time-proportion duty.
+ *   Field offsets mirror r_pid_rule_t in r_app_model.h (locked by _Static_assert in
+ *   r_app_engine.c): enabled0 pv1 mode2 reverse3 relay4 setpoint8 kp12 ti16 td20
+ *   sample24 period28 autotune32 state33 output44 sample_acc48 window_acc52 auto_el56
+ *   y0@60 dead64 u_prev68 e1@72 e2@76 out_mode80 relay_hi84 relay_lo88 manual92
+ *   manual_out96 relay_on100 rise104, sizeof 108.
+ *   Events (3 bits per rule): 1 autotune start, 2 done, 3 bad identification, 4 step too small.
+ ******************************************************************************/
+    .type pid_evaluate_core, %function
+pid_evaluate_core:
+    push    {r4-r12, lr}        /* 40 bytes */
+    sub     sp, sp, #32         /* temps: 0 sp_counts, 4 t5, 8 t50, 12 kp_q8, 16 ki_q8, 20 kd_q8, 24 count, 28 sample */
+    mov     r4, r0              /* rules */
+    mov     r5, r2              /* pv */
+    mov     r6, r3              /* elapsed_ms */
+    str     r1, [sp, #24]       /* count */
+    mov     r7, #0              /* i */
+    mov     r8, #0              /* mask */
+    mov     r9, #0              /* active */
+    mov     r10, #0             /* events */
+    mov     r11, r4             /* rule ptr */
+.Lcore_loop:
+    ldr     r0, [sp, #24]
+    cmp     r7, r0
+    bhs     .Lcore_end
+    /* enabled / relay valid? */
+    ldrb    r0, [r11, #0]
+    cmp     r0, #0
+    beq     .Lcore_disable
+    ldrb    r0, [r11, #4]
+    cmp     r0, #8
+    bhs     .Lcore_disable
+    b       .Lcore_enabled
+.Lcore_disable:
+    mov     r12, #0
+    strb    r12, [r11, #33]     /* state = IDLE */
+    strb    r12, [r11, #32]     /* autotune = false */
+    vmov.f32 s0, r12
+    vstr    s0, [r11, #36]      /* integral = 0 */
+    vstr    s0, [r11, #40]      /* prev_error = 0 */
+    movw    r12, #2000
+    str     r12, [r11, #68]     /* u_prev = 2000 */
+    mov     r12, #0
+    str     r12, [r11, #72]     /* e1 = 0 */
+    str     r12, [r11, #76]     /* e2 = 0 */
+    strb    r12, [r11, #100]    /* relay_on = false */
+    vmov.f32 s0, r12
+    vstr    s0, [r11, #44]      /* output = 0 */
+    mov     r12, #0
+    str     r12, [r11, #48]     /* sample_accum = 0 */
+    str     r12, [r11, #52]     /* window_accum = 0 */
+    str     r12, [r11, #56]     /* auto_elapsed = 0 */
+    b       .Lcore_next
+.Lcore_enabled:
+    mov     r12, #1
+    mov     r12, r12, lsl r7
+    orr     r9, r9, r12         /* active |= 1<<i */
+    ldr     r0, [r11, #8]       /* setpoint */
+    bl      pid_clamp_counts
+    str     r0, [sp, #0]        /* sp_counts */
+    ldr     r0, [r11, #24]      /* sample_ms */
+    cmp     r0, #0
+    bne     .Lcore_sample_ok
+    mov     r0, #100
+.Lcore_sample_ok:
+    str     r0, [sp, #28]       /* sample_ms slot */
+    ldr     r0, [r11, #48]
+    add     r0, r0, r6
+    str     r0, [r11, #48]      /* sample_accum += elapsed */
+    ldr     r0, [r11, #52]
+    add     r0, r0, r6
+    str     r0, [r11, #52]      /* window_accum += elapsed */
+    ldrb    r0, [r11, #33]
+    cmp     r0, #0
+    beq     .Lcore_acc_done
+    ldr     r0, [r11, #56]
+    add     r0, r0, r6
+    str     r0, [r11, #56]      /* auto_elapsed += elapsed */
+.Lcore_acc_done:
+    /* manual mode: forced output, no compute */
+    ldrb    r0, [r11, #92]
+    cmp     r0, #0
+    beq     .Lcore_not_manual
+    ldr     r0, [r11, #96]      /* manual_output */
+    bl      pid_clamp_counts
+    vmov.f32 s0, r0
+    vcvt.f32.s32 s0, s0
+    vstr    s0, [r11, #44]      /* output */
+    b       .Lcore_duty
+.Lcore_not_manual:
+    /* auto-tune trigger */
+    ldrb    r0, [r11, #32]      /* autotune */
+    cmp     r0, #0
+    beq     .Lcore_no_trigger
+    ldrb    r0, [r11, #33]      /* state */
+    cmp     r0, #0
+    bne     .Lcore_no_trigger
+    ldr     r0, [sp, #0]        /* sp_counts */
+    mov     r1, r5              /* pv */
+    ldrb    r2, [r11, #3]       /* reverse */
+    bl      pid_auto_e0
+    cmp     r0, #20
+    ble     .Lcore_trig_abort
+    str     r5, [r11, #60]      /* auto_y0 = pv */
+    mov     r12, #0
+    str     r12, [r11, #56]     /* auto_elapsed = 0 */
+    vmov.f32 s0, r12
+    vstr    s0, [r11, #36]      /* integral = 0 */
+    vstr    s0, [r11, #40]      /* prev_error = 0 */
+    movw    r12, #2000
+    str     r12, [r11, #68]     /* u_prev = 2000 */
+    mov     r12, #0
+    str     r12, [r11, #72]     /* e1 = 0 */
+    str     r12, [r11, #76]     /* e2 = 0 */
+    mov     r12, #1
+    strb    r12, [r11, #33]     /* state = WAIT5 */
+    add     r12, r7, r7
+    add     r12, r12, r7        /* i*3 */
+    mov     r0, #1
+    mov     r0, r0, lsl r12
+    orr     r10, r10, r0        /* event: start */
+    b       .Lcore_no_trigger
+.Lcore_trig_abort:
+    mov     r12, #0
+    strb    r12, [r11, #32]     /* autotune = false */
+    add     r12, r7, r7
+    add     r12, r12, r7
+    mov     r0, #4
+    mov     r0, r0, lsl r12
+    orr     r10, r10, r0        /* event: step too small */
+.Lcore_no_trigger:
+    ldrb    r0, [r11, #33]      /* state */
+    cmp     r0, #0
+    beq     .Lcore_normal
+    /* auto-tuning: full output */
+    ldr     r12, .Lcore_const_4000
+    vmov.f32 s0, r12
+    vstr    s0, [r11, #44]      /* output = 4000 */
+    ldr     r0, [r11, #48]      /* sample_accum */
+    ldr     r1, [sp, #28]       /* sample_ms */
+    cmp     r0, r1
+    blo     .Lcore_duty
+    ldr     r0, [r11, #60]      /* y0 */
+    ldr     r1, [sp, #0]        /* sp_counts */
+    ldrb    r2, [r11, #3]       /* reverse */
+    add     r3, sp, #4          /* &t5 */
+    add     r12, sp, #8         /* &t50 */
+    str     r12, [sp, #-4]!
+    bl      pid_auto_thresholds
+    add     sp, sp, #4
+    ldrb    r3, [r11, #33]      /* state */
+    cmp     r3, #1
+    bne     .Lcore_wait50
+    ldr     r0, [sp, #4]        /* t5 */
+    ldrb    r2, [r11, #3]       /* reverse */
+    cmp     r2, #0
+    beq     .Lcore_w5_pos
+    cmp     r5, r0
+    bhi     .Lcore_sample_reset  /* reverse: pv > t5 not crossed */
+    b       .Lcore_w5_hit
+.Lcore_w5_pos:
+    cmp     r5, r0
+    blt     .Lcore_sample_reset  /* pv < t5 not crossed */
+.Lcore_w5_hit:
+    ldr     r0, [r11, #56]      /* auto_elapsed */
+    ldr     r1, [sp, #0]        /* sp_counts */
+    ldr     r2, [r11, #60]      /* y0 */
+    ldrb    r3, [r11, #3]       /* reverse */
+    bl      pid_auto_modify_ms
+    cmp     r0, #1
+    bge     .Lcore_dead_ok
+    mov     r0, #1
+.Lcore_dead_ok:
+    str     r0, [r11, #64]      /* auto_dead_ms */
+    mov     r12, #2
+    strb    r12, [r11, #33]     /* state = WAIT50 */
+    b       .Lcore_sample_reset
+.Lcore_wait50:
+    cmp     r3, #2
+    bne     .Lcore_sample_reset
+    ldr     r0, [sp, #8]        /* t50 */
+    ldrb    r2, [r11, #3]       /* reverse */
+    cmp     r2, #0
+    beq     .Lcore_w50_pos
+    cmp     r5, r0
+    bhi     .Lcore_sample_reset
+    b       .Lcore_w50_hit
+.Lcore_w50_pos:
+    cmp     r5, r0
+    blt     .Lcore_sample_reset
+.Lcore_w50_hit:
+    ldr     r0, [r11, #56]      /* auto_elapsed */
+    ldr     r1, [sp, #0]        /* sp_counts */
+    ldr     r2, [r11, #60]      /* y0 */
+    ldrb    r3, [r11, #3]       /* reverse */
+    bl      pid_auto_modify_ms  /* r0 = total_mod */
+    ldr     r1, [r11, #64]      /* dead */
+    sub     r2, r0, r1          /* rise = total - dead */
+    str     r2, [r11, #104]     /* auto_rise_ms */
+    cmp     r1, #1
+    blt     .Lcore_abort_id
+    cmp     r2, #0
+    ble     .Lcore_abort_id
+    mov     r0, r1              /* dead */
+    mov     r1, r2              /* rise */
+    ldrb    r2, [r11, #2]       /* mode */
+    bl      pid_auto_kp_q8      /* r0 = kp_raw */
+    str     r0, [sp, #12]
+    ldr     r0, [r11, #64]      /* dead */
+    ldr     r1, [sp, #28]       /* sample_ms */
+    ldrb    r2, [r11, #2]       /* mode */
+    bl      pid_auto_ti_ts      /* r0 = ti_raw */
+    str     r0, [sp, #16]
+    ldr     r0, [r11, #64]      /* dead */
+    ldr     r1, [sp, #28]       /* sample_ms */
+    bl      pid_auto_td_ts      /* r0 = td_raw */
+    str     r0, [sp, #20]
+    ldr     r0, [sp, #12]       /* kp_raw */
+    ldr     r1, [sp, #16]       /* ti_raw */
+    ldr     r2, [sp, #20]       /* td_raw */
+    ldr     r3, [sp, #28]       /* sample_ms */
+    add     r12, r11, #20
+    str     r12, [sp, #-4]!     /* &td_ms */
+    add     r12, r11, #16
+    str     r12, [sp, #-4]!     /* &ti_ms */
+    add     r12, r11, #12
+    str     r12, [sp, #-4]!     /* &kp */
+    ldrb    r12, [r11, #2]
+    str     r12, [sp, #-4]!     /* mode */
+    bl      pid_auto_gains_convert
+    add     sp, sp, #16
+    add     r12, r7, r7
+    add     r12, r12, r7
+    mov     r0, #2
+    mov     r0, r0, lsl r12
+    orr     r10, r10, r0        /* event: done */
+    b       .Lcore_complete
+.Lcore_abort_id:
+    add     r12, r7, r7
+    add     r12, r12, r7
+    mov     r0, #3
+    mov     r0, r0, lsl r12
+    orr     r10, r10, r0        /* event: bad identification */
+.Lcore_complete:
+    mov     r12, #0
+    strb    r12, [r11, #32]     /* autotune = false */
+    strb    r12, [r11, #33]     /* state = IDLE */
+    vmov.f32 s0, r12
+    vstr    s0, [r11, #36]      /* integral = 0 */
+    vstr    s0, [r11, #40]      /* prev_error = 0 */
+    movw    r12, #2000
+    str     r12, [r11, #68]     /* u_prev = 2000 */
+    mov     r12, #0
+    str     r12, [r11, #72]     /* e1 = 0 */
+    str     r12, [r11, #76]     /* e2 = 0 */
+    str     r12, [r11, #52]     /* window_accum = 0 */
+.Lcore_sample_reset:
+    mov     r12, #0
+    str     r12, [r11, #48]     /* sample_accum = 0 */
+    b       .Lcore_duty
+.Lcore_normal:
+    ldr     r0, [r11, #48]      /* sample_accum */
+    ldr     r1, [sp, #28]       /* sample_ms */
+    cmp     r0, r1
+    blo     .Lcore_duty
+    vldr    s0, [r11, #12]      /* kp */
+    vldr    s1, [r11, #16]      /* ti_ms */
+    vldr    s2, [r11, #20]      /* td_ms */
+    ldr     r0, [sp, #28]       /* sample_ms */
+    add     r1, sp, #12         /* &kp_q8 */
+    add     r2, sp, #16         /* &ki_q8 */
+    add     r3, sp, #20         /* &kd_q8 */
+    bl      pid_gains_q8
+    ldrb    r0, [r11, #3]       /* reverse */
+    cmp     r0, #0
+    beq     .Lcore_fwd
+    movw    r0, #4000
+    ldr     r1, [sp, #0]        /* sp_counts */
+    sub     r2, r0, r1          /* sp_i = 4000 - sp */
+    sub     r3, r0, r5          /* pv_i = 4000 - pv */
+    b       .Lcore_step_call
+.Lcore_fwd:
+    ldr     r2, [sp, #0]        /* sp_i = sp_counts */
+    mov     r3, r5              /* pv_i = pv */
+.Lcore_step_call:
+    mov     r0, r2              /* sp_i */
+    mov     r1, r3              /* pv_i */
+    ldr     r2, [sp, #12]       /* kp_q8 */
+    ldr     r3, [sp, #16]       /* ki_q8 */
+    add     r12, r11, #76
+    str     r12, [sp, #-4]!     /* &e2 */
+    add     r12, r11, #72
+    str     r12, [sp, #-4]!     /* &e1 */
+    add     r12, r11, #68
+    str     r12, [sp, #-4]!     /* &u_prev */
+    ldr     r12, [sp, #8]       /* kd_q8 slot (frame offset 20, minus 3 pushes * 4) */
+    str     r12, [sp, #-4]!     /* kd_q8 (stack arg 0 of pid_step_velocity) */
+    bl      pid_step_velocity
+    add     sp, sp, #16
+    vmov.f32 s0, r0
+    vcvt.f32.s32 s0, s0
+    vstr    s0, [r11, #44]      /* output */
+    mov     r12, #0
+    str     r12, [r11, #48]     /* sample_accum = 0 */
+.Lcore_duty:
+    ldrb    r0, [r11, #80]      /* out_mode */
+    cmp     r0, #1
+    beq     .Lcore_hyst
+    /* time-proportion: wrap window, then duty decision */
+    ldr     r0, [r11, #52]      /* window_accum */
+    ldr     r1, [r11, #28]      /* period_ms field */
+    cmp     r1, #0
+    bne     .Lcore_wrap_chk
+    movw    r1, #2000
+.Lcore_wrap_chk:
+    cmp     r0, r1
+    blo     .Lcore_wrap_done
+.Lcore_wrap_loop:
+    sub     r0, r0, r1
+    cmp     r0, r1
+    bhs     .Lcore_wrap_loop
+    str     r0, [r11, #52]
+.Lcore_wrap_done:
+    ldr     r0, [r11, #52]      /* accum */
+    ldr     r1, [r11, #28]      /* period field */
+    cmp     r1, #0
+    bne     .Lcore_period_ok
+    movw    r1, #2000
+.Lcore_period_ok:
+    vldr    s0, [r11, #44]      /* output */
+    ldr     r12, .Lcore_const_05
+    vmov.f32 s1, r12
+    vadd.f32 s0, s0, s1
+    vcvt.s32.f32 s0, s0
+    vmov.f32 r2, s0             /* output counts */
+    bl      pid_duty_on
+    cmp     r0, #0
+    beq     .Lcore_next
+    b       .Lcore_set_mask
+.Lcore_hyst:
+    vldr    s0, [r11, #44]      /* output */
+    ldr     r0, [r11, #84]      /* relay_hi */
+    vmov.f32 s1, r0
+    vcvt.f32.s32 s1, s1
+    vcmp.f32 s0, s1
+    vmrs    APSR_nzcv, fpscr
+    bge     .Lcore_hyst_on
+    ldr     r0, [r11, #88]      /* relay_lo */
+    vmov.f32 s1, r0
+    vcvt.f32.s32 s1, s1
+    vcmp.f32 s0, s1
+    vmrs    APSR_nzcv, fpscr
+    ble     .Lcore_hyst_off
+    b       .Lcore_hyst_check
+.Lcore_hyst_on:
+    mov     r12, #1
+    strb    r12, [r11, #100]    /* relay_on = true */
+    b       .Lcore_hyst_check
+.Lcore_hyst_off:
+    mov     r12, #0
+    strb    r12, [r11, #100]    /* relay_on = false */
+.Lcore_hyst_check:
+    ldrb    r0, [r11, #100]
+    cmp     r0, #0
+    beq     .Lcore_next
+.Lcore_set_mask:
+    ldrb    r0, [r11, #4]       /* relay */
+    mov     r1, #1
+    mov     r1, r1, lsl r0
+    orr     r8, r8, r1
+.Lcore_next:
+    add     r11, r11, #104      /* next rule (sizeof r_pid_rule_t) */
+    add     r7, r7, #1
+    ldr     r0, [sp, #24]       /* count */
+    cmp     r7, r0
+    blo     .Lcore_loop
+.Lcore_end:
+    ldr     r0, [sp, #72]       /* p_mask */
+    strb    r8, [r0]
+    ldr     r0, [sp, #76]       /* p_active */
+    strb    r9, [r0]
+    ldr     r0, [sp, #80]       /* p_events */
+    str     r10, [r0]
+    add     sp, sp, #32
+    pop     {r4-r12, pc}
+.Lcore_const_4000:
+    .word   0x457A0000          /* 4000.0f */
+.Lcore_const_05:
+    .word   0x3F000000          /* 0.5f */
+    .size pid_evaluate_core, .-pid_evaluate_core

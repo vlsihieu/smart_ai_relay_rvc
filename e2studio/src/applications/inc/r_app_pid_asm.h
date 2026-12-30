@@ -8,6 +8,8 @@
 
 #include <stdint.h>
 
+typedef struct st_r_pid_rule r_pid_rule_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -54,6 +56,10 @@ void pid_auto_gains_convert(int32_t kp_raw, int32_t ti_raw, int32_t td_raw, int3
 /** TP02 velocity-form PID step (A0/A1/A2); *p_u_prev must init to 2000, *p_e1/*p_e2 to 0. Returns clamped output. */
 int32_t pid_step_velocity(int32_t sp, int32_t pv, int32_t kp_stored, int32_t ti_ts_stored, int32_t td_ts_stored,
                           int32_t * p_u_prev, int32_t * p_e1, int32_t * p_e2);
+
+/** Full TP02-style PID rule evaluation in assembly (see r_app_pid_asm.S for the layout contract). */
+void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t pv, uint32_t elapsed_ms,
+                       uint8_t * p_mask, uint8_t * p_active, uint32_t * p_events);
 
 #ifdef __cplusplus
 }
