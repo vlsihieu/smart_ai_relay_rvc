@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 typedef struct st_r_pid_rule r_pid_rule_t;
+typedef struct st_r_app_snapshot r_app_snapshot_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -60,6 +61,9 @@ int32_t pid_step_velocity(int32_t sp, int32_t pv, int32_t kp_stored, int32_t ti_
 /** Full TP02-style PID rule evaluation in assembly (see r_app_pid_asm.S for the layout contract). */
 void pid_evaluate_core(r_pid_rule_t * rules, uint32_t count, int32_t pv, uint32_t elapsed_ms,
                        uint8_t * p_mask, uint8_t * p_active, uint32_t * p_events);
+
+/** Phase-1 PV read (ai[0].product_count clamped to 0..4000); offsets locked by _Static_assert in the engine. */
+int32_t pid_read_pv_asm(r_app_snapshot_t const * snap);
 
 #ifdef __cplusplus
 }

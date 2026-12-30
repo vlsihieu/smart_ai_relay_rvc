@@ -38,6 +38,9 @@ void R_GENIE_Proto_Init(r_genie_parser_t * parser);
 /** D1-PROTO-002: additive checksum over payload bytes (low 8 bits). */
 uint8_t R_GENIE_Proto_Checksum(uint8_t const * payload, uint16_t length);
 
+/** ARM assembly frame-feed core behind R_GENIE_Proto_FeedByte (1 = valid frame dispatched). */
+int32_t genie_feed_byte_asm(r_genie_parser_t * parser, uint8_t byte, r_genie_frame_cb_t done_cb, void * p_context);
+
 /** ARM assembly additive-checksum core (sum modulo 256); data must be valid when length > 0. */
 uint8_t genie_checksum_add(uint8_t const * data, uint16_t length);
 

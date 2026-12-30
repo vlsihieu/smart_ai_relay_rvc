@@ -59,6 +59,9 @@ _Static_assert(offsetof(r_pid_rule_t, auto_rise_ms) == 104U, "pid asm offset: au
 _Static_assert(sizeof(r_pid_rule_t) == 108U, "pid asm offset: sizeof(r_pid_rule_t)");
 _Static_assert((int) R_PID_STATE_AUTO_WAIT5 == 1, "pid asm state value: WAIT5");
 _Static_assert((int) R_PID_STATE_AUTO_WAIT50 == 2, "pid asm state value: WAIT50");
+_Static_assert(offsetof(r_app_snapshot_t, ai_count) == 4724U, "pid asm offset: snap.ai_count");
+_Static_assert(offsetof(r_app_snapshot_t, ai) == 3108U, "pid asm offset: snap.ai");
+_Static_assert(offsetof(r_ai_info_t, product_count) == 400U, "pid asm offset: ai.product_count");
 #include "r_app_selftest.h"
 #include "r_relay_service.h"
 #include "common_utils.h"
@@ -655,15 +658,9 @@ static void engine_evaluate_ai_rules(r_app_snapshot_t * snap, uint32_t elapsed_m
  **********************************************************************************************************************/
 static int32_t engine_pid_read_pv(r_app_snapshot_t const * snap)
 {
-    uint32_t pv = 0U;
-
-    /* Phase 1: AI product count is the only wired PV source (GENIE_G/ADC reserved). */
-    if (0U < snap->ai_count)
-    {
-        pv = snap->ai[0].product_count;
-    }
-
-    return (pv > 4000U) ? 4000 : (int32_t) pv;
+    /* Phase 1: AI product count is the only wired PV source (GENIE_G/ADC reserved).
+     * Read+clamp runs in the assembly core (pid_read_pv_asm); offsets locked by the asserts above. */
+    return pid_read_pv_asm(snap);
 }
 
 static void engine_evaluate_pid(r_app_snapshot_t * snap, uint32_t elapsed_ms)

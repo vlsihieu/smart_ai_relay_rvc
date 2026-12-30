@@ -28,6 +28,7 @@
     .global pid_gains_q8
     .global pid_auto_gains_convert
     .global pid_evaluate_core
+    .global pid_read_pv_asm
     .global pid_step_velocity
 
 /*******************************************************************************
@@ -882,3 +883,27 @@ pid_evaluate_core:
 .Lcore_const_05:
     .word   0x3F000000          /* 0.5f */
     .size pid_evaluate_core, .-pid_evaluate_core
+
+/*******************************************************************************
+ * int32_t pid_read_pv_asm(r_app_snapshot_t const * snap)
+ *   Phase-1 PV read: ai[0].product_count clamped to [0, 4000] (0 when no AI module).
+ *   Offsets locked by _Static_assert in r_app_engine.c (ai_count@4724, ai@3108, product_count@400).
+ ******************************************************************************/
+    .type pid_read_pv_asm, %function
+pid_read_pv_asm:
+    movw    r1, #4724
+    ldrb    r1, [r0, r1]        /* snap->ai_count */
+    cmp     r1, #0
+    beq     .Lpv_zero
+    ldr     r0, [r0, #3508]     /* snap->ai[0].product_count (3108 + 400) */
+    movw    r1, #4000
+    cmp     r0, r1
+    bhi     .Lpv_sat
+    bx      lr
+.Lpv_sat:
+    mov     r0, r1
+    bx      lr
+.Lpv_zero:
+    mov     r0, #0
+    bx      lr
+    .size pid_read_pv_asm, .-pid_read_pv_asm

@@ -12,6 +12,13 @@
 #include <string.h>
 #include "r_genie_protocol.h"
 
+/* The assembly feed core accesses r_genie_parser_t by hardcoded field offsets. */
+_Static_assert(offsetof(r_genie_parser_t, payload) == 0U, "genie asm offset: payload");
+_Static_assert(offsetof(r_genie_parser_t, length) == 128U, "genie asm offset: length");
+_Static_assert(offsetof(r_genie_parser_t, in_frame) == 130U, "genie asm offset: in_frame");
+_Static_assert(offsetof(r_genie_parser_t, overflow) == 131U, "genie asm offset: overflow");
+_Static_assert(sizeof(r_genie_parser_t) == 132U, "genie asm offset: sizeof(r_genie_parser_t)");
+
 void R_GENIE_Proto_Init(r_genie_parser_t * parser)
 {
     if (NULL == parser)
@@ -126,65 +133,6 @@ bool R_GENIE_Proto_FeedByte(r_genie_parser_t *  parser,
                             r_genie_frame_cb_t  done_cb,
                             void *              p_context)
 {
-    uint16_t data_len;
-    int32_t  hi;
-    int32_t  lo;
-    uint8_t  expected;
-
-    if (NULL == parser)
-    {
-        return false;
-    }
-
-    if (R_GENIE_PROTO_STX == byte)
-    {
-        parser->in_frame = true;
-        parser->overflow = false;
-        parser->length   = 0U;
-        return false;
-    }
-    if (!parser->in_frame)
-    {
-        return false;
-    }
-    if (R_GENIE_PROTO_ETX == byte)
-    {
-        parser->in_frame = false;
-        if (parser->overflow || (parser->length < 3U))
-        {
-            parser->length = 0U;
-            return false;
-        }
-        data_len = (uint16_t) (parser->length - 2U);
-        hi       = R_GENIE_Proto_HexNibble(parser->payload[data_len]);
-        lo       = R_GENIE_Proto_HexNibble(parser->payload[data_len + 1U]);
-        if ((hi < 0) || (lo < 0))
-        {
-            parser->length = 0U;
-            return false;
-        }
-        expected = (uint8_t) ((uint32_t) R_GENIE_PROTO_STX + (uint32_t) R_GENIE_Proto_Checksum(parser->payload, data_len));
-        if ((uint8_t) (((uint8_t) hi << 4U) | (uint8_t) lo) != expected)
-        {
-            parser->length = 0U;
-            return false;
-        }
-        parser->length = data_len;
-        if (NULL != done_cb)
-        {
-            done_cb(parser->payload, data_len, p_context);
-        }
-        return true;
-    }
-
-    if (parser->length < R_GENIE_PROTO_MAX_PAYLOAD)
-    {
-        parser->payload[parser->length] = byte;
-        parser->length++;
-    }
-    else
-    {
-        parser->overflow = true;
-    }
-    return false;
+    /* ARM assembly core (r_genie_checksum_asm.S): same state machine, NULL parser returns false there. */
+    return (0 != genie_feed_byte_asm(parser, byte, done_cb, p_context));
 }
