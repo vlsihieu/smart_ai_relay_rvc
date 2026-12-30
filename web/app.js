@@ -3,17 +3,19 @@
  * Smart Relay Ladder Editor (GENIE PC-LINK)
  *
  * GX-Works2-style ladder programming for the Smart AI Relay board:
- *  - 15 GENIE ladder pages, each 3 rows x 4 contact elements + 4 output coils (35-char element block)
+ *  - 15 GENIE ladder pages, each 5 rows x 4 contact elements + 4 output coils (53-char element block)
  *  - compile/download via GENIE PC-LINK frames (STX ?COMMAND CS(H)CS(L) ETX, checksum incl. STX)
  *  - upload (LR), monitor (CR), and a built-in virtual board simulator for bench testing
  * Pure logic (compile/parse/validate/eval, frame codec) is DOM-free and unit-testable under Node.
  */
 
 const PAGE_COUNT = 15;
-const ROWS = 3;
+const ROWS = 5;        /* product-extended GENIE block: R1..R5 (stock GENIE/PC12 is 3) */
 const COLS = 4;
 const OUTS = 4;
-const ELEM_LEN = 35;
+const ROW_STRIDE = COLS * 2 + 1;        /* 9 chars per row: 4x TYNUM + 1 V digit */
+const OUT_OFFSET = ROWS * ROW_STRIDE;   /* 45: output coils start after 5 rows */
+const ELEM_LEN = OUT_OFFSET + OUTS * 2; /* 53 chars total */
 const TY_LIST = ["I", "Q", "M", "T", "C", "R", "G"];
 const NUM_CHARS = "123456789ABCDEF";
 
@@ -30,7 +32,8 @@ function defaultPage() {
     for (let c = 0; c < COLS; c++) row.push(openElem());
     rows.push(row);
   }
-  return { rows: rows, outputs: [null, null, null, null], comment: "", rowComments: ["", "", ""], comments: {} };
+  return { rows: rows, outputs: new Array(OUTS).fill(null), comment: "",
+           rowComments: new Array(ROWS).fill(""), comments: {} };
 }
 
 function defaultProject() {
@@ -66,7 +69,7 @@ function compilePage(page) {
     const out = page.outputs[o];
     s += out ? (out.ty.toUpperCase() + numToChar(out.num)) : "O ";
   }
-  return s; /* exactly 35 chars */
+  return s; /* exactly ELEM_LEN (53) chars */
 }
 
 function parsePage(str) {
@@ -76,7 +79,7 @@ function parsePage(str) {
   const page = defaultPage();
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      const pos = r * 9 + c * 2;
+      const pos = r * ROW_STRIDE + c * 2;
       const ty = str[pos];
       const nm = str[pos + 1];
       if (ty === " " && nm === " ") { page.rows[r][c] = openElem(); continue; }
@@ -86,8 +89,8 @@ function parsePage(str) {
     }
   }
   for (let o = 0; o < OUTS; o++) {
-    const ty = str[27 + o * 2];
-    const nm = str[27 + o * 2 + 1];
+    const ty = str[OUT_OFFSET + o * 2];
+    const nm = str[OUT_OFFSET + o * 2 + 1];
     page.outputs[o] = (ty === "O") ? null : { ty: ty.toUpperCase(), num: charToNum(nm) };
   }
   return page;
@@ -123,6 +126,40 @@ function validateProject(project) {
     });
   });
   return errors;
+}
+
+/* Bring a loaded/auto-saved project up to the current geometry (5 rows). Old v1 projects were
+ * 3 rows x 4 contacts + 4 outputs; missing rows/cells are padded with OPEN elements so no work is lost. */
+function migrateProject(p) {
+  if (!p || !Array.isArray(p.pages)) return p;
+  while (p.pages.length < PAGE_COUNT) p.pages.push(defaultPage());
+  if (p.pages.length > PAGE_COUNT) p.pages.length = PAGE_COUNT;
+  p.pages = p.pages.map(function (pg) {
+    if (!pg || typeof pg !== "object") return defaultPage();
+    if (!Array.isArray(pg.rows)) pg.rows = [];
+    pg.rows = pg.rows.map(function (row) {
+      if (!Array.isArray(row)) row = [];
+      while (row.length < COLS) row.push(openElem());
+      if (row.length > COLS) row.length = COLS;
+      return row;
+    });
+    while (pg.rows.length < ROWS) {
+      const row = [];
+      for (let c = 0; c < COLS; c++) row.push(openElem());
+      pg.rows.push(row);
+    }
+    if (pg.rows.length > ROWS) pg.rows.length = ROWS;
+    if (!Array.isArray(pg.outputs)) pg.outputs = [];
+    while (pg.outputs.length < OUTS) pg.outputs.push(null);
+    if (pg.outputs.length > OUTS) pg.outputs.length = OUTS;
+    if (!pg.comments || typeof pg.comments !== "object") pg.comments = {};
+    if (!Array.isArray(pg.rowComments)) pg.rowComments = [];
+    while (pg.rowComments.length < ROWS) pg.rowComments.push("");
+    if (pg.rowComments.length > ROWS) pg.rowComments.length = ROWS;
+    if (typeof pg.comment !== "string") pg.comment = "";
+    return pg;
+  });
+  return p;
 }
 
 /* Mirror of the firmware ladder evaluation (engine_evaluate_ladder, phase-1 semantics). */
@@ -285,14 +322,14 @@ function simContactChar(dev, ty, num) {
 function simValidateElemBlock(s) {
   if (s.length !== ELEM_LEN) return false;
   const tyOk = function (c) { return "TCGR IQM-".indexOf(c) >= 0 || (c >= "a" && c <= "z" && "tcrgiqm".indexOf(c) >= 0); };
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 4; c++) {
-      const ty = s[r * 9 + c * 2];
-      const nm = s[r * 9 + c * 2 + 1];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const ty = s[r * ROW_STRIDE + c * 2];
+      const nm = s[r * ROW_STRIDE + c * 2 + 1];
       if (!tyOk(ty)) return false;
       if (!(nm === " " || nm === "-" || (nm >= "1" && nm <= "9") || (nm >= "A" && nm <= "F"))) return false;
     }
-    if (!/^[0-9A-F]$/.test(s[r * 9 + 8])) return false;
+    if (!/^[0-9A-F]$/.test(s[r * ROW_STRIDE + COLS * 2])) return false;
   }
   return true;
 }
@@ -894,6 +931,9 @@ if (typeof document !== "undefined") {
     });
     const outRow = document.createElement("div");
     outRow.className = "outrow";
+    const outSpacer = document.createElement("div");
+    outSpacer.className = "outlabel";
+    outRow.appendChild(outSpacer);
     page.outputs.forEach(function (o, oi) {
       const cell = document.createElement("div");
       cell.className = "cell coil";
@@ -1219,7 +1259,7 @@ if (typeof document !== "undefined") {
     try {
       const saved = localStorage.getItem("smartrelay_ladder_project_v1");
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed = migrateProject(JSON.parse(saved));
         if (validateProject(parsed).length === 0) ui.project = parsed;
       }
     } catch (e) { /* start with a blank project */ }
@@ -1240,7 +1280,7 @@ if (typeof document !== "undefined") {
       a.download = "smart_relay_ladder_built.bin";
       a.click();
       URL.revokeObjectURL(a.href);
-      log("Saved built image (525 bytes, checksum " + ui.built.checksum.toString(16).toUpperCase().padStart(8, "0") + ").", "ok");
+      log("Saved built image (" + (ui.built.pages.join("").length) + " bytes, checksum " + ui.built.checksum.toString(16).toUpperCase().padStart(8, "0") + ").", "ok");
     });
     $("btnUpload").addEventListener("click", function () { if (ui.client) uploadAll(); });
     $("btnMonitor").addEventListener("click", function () {
@@ -1269,7 +1309,7 @@ if (typeof document !== "undefined") {
       if (!f) return;
       f.text().then(function (txt) {
         try {
-          const parsed = JSON.parse(txt);
+          const parsed = migrateProject(JSON.parse(txt));
           const errs = validateProject(parsed);
           if (errs.length) { errs.forEach(function (e) { log("open: " + e, "err"); }); return; }
           ui.project = parsed;
@@ -1352,11 +1392,11 @@ if (typeof document !== "undefined") {
       let placedO = 0;
       parsed.contacts.forEach(function (e) {
         const pg = ensurePageMeta(ui.project.pages[cur.page]);
-        pg.rows[Math.floor(cur.cidx / 4)][cur.cidx % 4] = e;
+        pg.rows[Math.floor(cur.cidx / COLS)][cur.cidx % COLS] = e;
         ui.dirty.add(cur.page);
         placedC++;
         cur.cidx++;
-        if (cur.cidx >= 12) { cur.cidx = 0; cur.out = 0; cur.page = Math.min(PAGE_COUNT - 1, cur.page + 1); }
+        if (cur.cidx >= ROWS * COLS) { cur.cidx = 0; cur.out = 0; cur.page = Math.min(PAGE_COUNT - 1, cur.page + 1); }
       });
       parsed.outputs.forEach(function (o) {
         const pg = ensurePageMeta(ui.project.pages[cur.page]);
@@ -1364,7 +1404,7 @@ if (typeof document !== "undefined") {
         ui.dirty.add(cur.page);
         placedO++;
         cur.out++;
-        if (cur.out >= 4) { cur.out = 0; cur.cidx = 0; cur.page = Math.min(PAGE_COUNT - 1, cur.page + 1); }
+        if (cur.out >= OUTS) { cur.out = 0; cur.cidx = 0; cur.page = Math.min(PAGE_COUNT - 1, cur.page + 1); }
       });
       ui.selPage = cur.page;
       markDirty();
@@ -1393,9 +1433,11 @@ if (typeof document !== "undefined") {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    PAGE_COUNT: PAGE_COUNT, ELEM_LEN: ELEM_LEN,
+    PAGE_COUNT: PAGE_COUNT, ROWS: ROWS, COLS: COLS, OUTS: OUTS,
+    ROW_STRIDE: ROW_STRIDE, OUT_OFFSET: OUT_OFFSET, ELEM_LEN: ELEM_LEN,
     defaultPage: defaultPage, defaultProject: defaultProject,
     compilePage: compilePage, parsePage: parsePage, validateProject: validateProject,
+    migrateProject: migrateProject,
     evalPage: evalPage, buildFrameBytes: buildFrameBytes, parseFramesFromBuffer: parseFramesFromBuffer,
     parseInstructionTokens: parseInstructionTokens,
     createVirtualDevice: createVirtualDevice, handleVirtual: handleVirtual, simComputeRelays: simComputeRelays,

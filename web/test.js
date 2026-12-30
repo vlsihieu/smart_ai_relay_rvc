@@ -61,4 +61,55 @@ ncPage.rows[0][0] = { kind: "contact", ty: "I", num: 1, nc: true };
 const rn = m.evalPage(ncPage, { inputs: [true, false, false, false] });
 ok(rn.cells[0][0] === false, "NC contact i1 with input high reads false");
 
+/* 6. Extended geometry: 5 rows x 4 contacts + 4 outputs = 53 chars. */
+ok(m.ROWS === 5 && m.COLS === 4 && m.OUTS === 4, "geometry constants 5/4/4");
+ok(m.ROW_STRIDE === 9 && m.OUT_OFFSET === 45 && m.ELEM_LEN === 53, "stride/out-offset/elem-len 9/45/53");
+
+/* 7. Row 5 (index 4) placement compiles to the right offsets and round-trips. */
+const p5 = m.defaultPage();
+p5.rows[4][0] = { kind: "contact", ty: "I", num: 9, nc: false };
+p5.rows[4][1] = { kind: "short" };
+p5.rows[4][2] = { kind: "short" };
+p5.rows[4][3] = { kind: "short" };
+p5.outputs[3] = { ty: "Q", num: 8 };
+const s5 = m.compilePage(p5);
+ok(s5.length === 53, "5-row page compiles to 53 chars");
+ok(s5[36] === "I" && s5[37] === "9", "row5 col1 (I9) at chars 36-37, got " + JSON.stringify(s5.slice(36, 38)));
+ok(s5[42] === "-" && s5[43] === "-", "row5 col4 short at chars 42-43");
+ok(s5[44] === "0", "row5 V digit at char 44");
+ok(s5[51] === "Q" && s5[52] === "8", "output4 (Q8) at chars 51-52, got " + JSON.stringify(s5.slice(51, 53)));
+const p5b = m.parsePage(s5);
+eq(p5b.rows[4], p5.rows[4], "row5 round-trips");
+eq(p5b.outputs[3], { ty: "Q", num: 8 }, "Q8 output round-trips");
+const r5 = m.evalPage(p5, { inputs: new Array(12).fill(false).map(function (_, i) { return i === 8; }) });
+ok(r5.result === true && r5.qmask === 128, "row5 I9 path drives Q8 (qmask=128)");
+
+/* 8. Migration of an old 3-row project pads to 5 rows without losing elements. */
+const oldProj = {
+  version: 1,
+  pages: Array.from({ length: 15 }, function (_, pi) {
+    const pg = m.defaultPage();
+    pg.rows = pg.rows.slice(0, 3);
+    pg.rowComments = ["a", "b", "c"];
+    if (pi === 0) pg.rows[2][3] = { kind: "contact", ty: "M", num: 7, nc: true };
+    return pg;
+  }),
+};
+const migrated = m.migrateProject(oldProj);
+ok(migrated.pages.length === 15, "migration keeps 15 pages");
+ok(migrated.pages[0].rows.length === 5, "migration pads rows to 5");
+ok(migrated.pages[0].rowComments.length === 5, "migration pads row comments to 5");
+eq(migrated.pages[0].rows[2][3], { kind: "contact", ty: "M", num: 7, nc: true }, "old row3 element preserved");
+ok(m.validateProject(migrated).length === 0, "migrated project validates");
+
+/* 9. Virtual board accepts the 53-byte LW block and returns it via LR; old 35-byte LW rejected. */
+const dev = m.createVirtualDevice();
+const block = m.compilePage(m.defaultPage());
+const lw = m.handleVirtual(dev, "?LW01" + block);
+ok(lw && lw.body === "LW01", "virtual LW01 accepts 53-byte block");
+const lr = m.handleVirtual(dev, "?LR01");
+ok(lr && lr.body === "LR01" + block && lr.body.length === 57, "virtual LR01 returns 57-char body");
+const oldLw = m.handleVirtual(dev, "?LW01" + new Array(36).join("-"));
+ok(oldLw && oldLw.error === "1", "legacy 35-byte LW rejected with frame error 1");
+
 console.log((fail ? "FAILURES: " + fail : "ALL TESTS PASS (" + pass + " checks)"));

@@ -1,6 +1,8 @@
 # Smart Relay Ladder Editor (hướng dẫn)
 
-Editor ladder phong cách GX Works2 cho Smart AI Relay (RA6M5). Chương trình gồm 15 trang GENIE (mỗi trang: 3 hàng × 4 tiếp điểm + 4 đầu ra, thành block 35 ký tự), truyền qua giao thức GENIE PC-LINK (USB CDC / RS485 qua WebSerial, hoặc board simulator có sẵn). Toàn bộ là HTML/CSS/JS tĩnh — không cần build, chỉ cần một server tĩnh để serve trang.
+Editor ladder phong cách GX Works2 cho Smart AI Relay (RA6M5). Chương trình gồm 15 trang GENIE **mở rộng** (mỗi trang: **5 hàng** × 4 tiếp điểm + 4 đầu ra, thành block **53 ký tự**), truyền qua giao thức GENIE PC-LINK (USB CDC / RS485 qua WebSerial, hoặc board simulator có sẵn). Toàn bộ là HTML/CSS/JS tĩnh — không cần build, chỉ cần một server tĩnh để serve trang.
+
+> **Lưu ý định dạng:** GENIE/PC12 gốc chỉ có 3 hàng/block 35 ký tự; firmware Smart Relay đã được mở rộng lên 5 hàng/block 53 ký tự (`R_APP_GENIE_LADDER_ROWS=5`, `R_APP_GENIE_LADDER_ELEM_LEN=53` trong `r_app_genie.h`). Web editor và firmware phải dùng cùng phiên bản định dạng này; bản web cũ (35 ký tự) sẽ bị firmware từ chối (lỗi `'1'`).
 
 ## Yêu cầu
 
@@ -36,7 +38,7 @@ Có nhiều cách:
 - **Kéo thả**:
   - Kéo nút palette (type, số, SHORT, OPEN) thả vào ô để đặt phần tử.
   - Kéo một ô tiếp điểm/coil thả sang ô khác để di chuyển (chỉ cùng loại).
-  - Kéo nhãn hàng (R1–R3) để tráo thứ tự hàng (comment đi theo hàng).
+  - Kéo nhãn hàng (R1–R5) để tráo thứ tự hàng (comment đi theo hàng).
   - Kéo nút trang (PG01–PG0F) để tráo trang (lưu ý thứ tự quét M thay đổi).
 
 Ví dụ drag-leader (minh họa) — trang PG01:
@@ -46,14 +48,14 @@ Ví dụ drag-leader (minh họa) — trang PG01:
 - Kéo nút `SHORT` thả vào ô R1C3.
 - Kéo nút coil `Q1` (coil Q, số 1) thả vào ô đầu ra 1.
 
-Mỗi trang có đúng 3 hàng (R1–R3), mỗi hàng 4 ô tiếp điểm (không có R4, R5).
-Kết quả trang PG01 (block 35 ký tự): `I1i2--  0        0        0Q1O O O `
-(chữ thường `i2` = NC; `-` = short; ô R1C4 và các hàng R2, R3 trống;
+Mỗi trang có đúng 5 hàng (R1–R5), mỗi hàng 4 ô tiếp điểm.
+Kết quả trang PG01 (block 53 ký tự): `I1i2--  0        0        0        0        0Q1O O O `
+(chữ thường `i2` = NC; `-` = short; ô R1C4 và các hàng R2–R5 trống;
 đầu ra 2–4 trống).
 
 Định nghĩa phần tử (phase 1):
 
-- Mỗi trang = OR của 3 hàng; mỗi hàng = AND của 4 elements.
+- Mỗi trang = OR của 5 hàng; mỗi hàng = AND của 4 elements.
 - `-` = short (luôn ON); trắng = open.
 - Q outputs đi qua RULE arbitration; M outputs latch (aux coils đọc được bởi các trang/contact sau).
 - Chữ thường (vd i3) = NC (ngược).
@@ -89,14 +91,16 @@ Giới hạn:
 
 ## Định dạng trang
 
-- 15 trang PG01–PG0F; mỗi trang là block 35 ký tự: 3 hàng × (4 tiếp điểm × 2 ký tự + 1 ký tự V) rồi 4 đầu ra × 2 ký tự.
+- 15 trang PG01–PG0F; mỗi trang là block 53 ký tự: 5 hàng × (4 tiếp điểm × 2 ký tự + 1 ký tự V) rồi 4 đầu ra × 2 ký tự.
 - Ký tự: type (I/Q/M/T/C/R/G, chữ thường = NC) + số (1..F); `-` = short; trắng = open; đầu ra mặc định `O ` (open), coil như `Q1`.
+- Ảnh build đầy đủ = 15 × 53 = 795 byte.
 
 ## Lưu/Load project
 
 - **Save** tải file `smart_relay_ladder.json`.
 - Autosave: lưu tự vào localStorage (key `smartrelay_ladder_project_v1`).
 - **Open** chọn file .json.
+- Project cũ (3 hàng/block 35) được tự động nâng lên 5 hàng khi Open hoặc khôi phục từ localStorage: các hàng/ô mới được điền OPEN, nội dung cũ được giữ nguyên.
 
 ## Chạy unit test
 
@@ -104,4 +108,4 @@ Giới hạn:
 node web/test.js
 ```
 
-Các check: `parseInstructionTokens` (xác nhận token lệnh, NC, coil, lỗi), `buildImage` (15 trang × 35 ký tự, checksum FNV-1a quyết định), round-trip `compilePage`/`parsePage` (nguồn phần tử được giữ nguyên), `evalPage` (AND/OR của hàng, NC, Q/M energized).
+Các check: `parseInstructionTokens` (xác nhận token lệnh, NC, coil, lỗi), `buildImage` (15 trang × 53 ký tự, checksum FNV-1a quyết định), round-trip `compilePage`/`parsePage` (nguồn phần tử được giữ nguyên, gồm cả hàng R5), `migrateProject` (nâng project cũ 3 hàng lên 5 hàng), `evalPage` (AND/OR của hàng, NC, Q/M energized), và virtual board LW/LR với block 53 (block 35 cũ bị từ chối).

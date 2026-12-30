@@ -100,7 +100,8 @@ main { flex: 1; padding: 10px 12px; min-width: 0; }
   font-size: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   pointer-events: none;
 }
-.outrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; }
+.outrow { display: grid; grid-template-columns: 30px repeat(4, 1fr); gap: 0; margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; }
+.outrow .outlabel { position: relative; z-index: 1; }
 .cell.coil .sym { border-radius: 999px; min-width: 44px; text-align: center; }
 .cell.coil.energized .sym { background: #dbeafe; }
 #grid.zoom-s .cell { height: 26px; }
