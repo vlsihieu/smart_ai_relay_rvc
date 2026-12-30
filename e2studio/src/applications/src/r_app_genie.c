@@ -400,6 +400,7 @@ static void genie_ladder_default(uint8_t p_elem[GENIE_LADDER_ELEM_LEN])
 
 static bool genie_ladder_ty_valid(uint8_t ch)
 {
+    /* Lowercase type letters encode NC (inverse) contacts per GENIE_FUN_X9; NUM stays uppercase hex. */
     switch (ch)
     {
         case (uint8_t) 'T':
@@ -409,6 +410,13 @@ static bool genie_ladder_ty_valid(uint8_t ch)
         case (uint8_t) 'I':
         case (uint8_t) 'Q':
         case (uint8_t) 'M':
+        case (uint8_t) 't':
+        case (uint8_t) 'c':
+        case (uint8_t) 'r':
+        case (uint8_t) 'g':
+        case (uint8_t) 'i':
+        case (uint8_t) 'q':
+        case (uint8_t) 'm':
         case (uint8_t) ' ':
         case (uint8_t) '-':
             return true;
