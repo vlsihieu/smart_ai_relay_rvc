@@ -227,6 +227,12 @@ static lv_obj_t *        s_pid_panel;
 static lv_obj_t *        s_pid_status;
 static lv_obj_t *        s_pid_btn_en;
 static lv_obj_t *        s_pid_btn_mode;
+static lv_obj_t *        s_pid_btn_rule;
+static lv_obj_t *        s_pid_btn_field;
+static lv_obj_t *        s_pid_btn_relay;
+static lv_obj_t *        s_pid_btn_out;
+static uint8_t           s_pid_sel;
+static uint8_t           s_pid_field;
 
 static uint32_t const    s_ar_pulse_presets[UI_AR_PULSE_PRESET_COUNT] =
 {
@@ -1810,64 +1816,150 @@ static void ui_on_pid_btn(lv_event_t * e)
     uint32_t const        act = ui_event_arg(e);
     r_app_snapshot_t const * s;
     r_pid_rule_t const *     r;
-    int32_t                sp;
+    uint8_t const          sel = (s_pid_sel < R_APP_MAX_PID_RULES) ? s_pid_sel : 0U;
+    int32_t                v;
 
     s = R_APP_Runtime_GetSnapshot();
     if (NULL == s)
     {
         return;
     }
-    r = &s->pid_rule[0];
+    r = &s->pid_rule[sel];
 
     switch (act)
     {
         case 0U: /* EN toggle */
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
-                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_ENABLED, r->enabled ? 0U : 1U));
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_ENABLED, r->enabled ? 0U : 1U));
             break;
         case 1U: /* AUTO */
-            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_AUTOTUNE, 0U);
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_AUTOTUNE, (uint32_t) sel);
             break;
         case 2U: /* SP- */
-            sp = r->setpoint - 100;
-            if (sp < 0)
+            v = r->setpoint - 100;
+            if (v < 0)
             {
-                sp = 0;
+                v = 0;
             }
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
-                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_SETPOINT, (uint32_t) sp));
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_SETPOINT, (uint32_t) v));
             break;
         case 3U: /* SP+ */
-            sp = r->setpoint + 100;
-            if (sp > 4000)
+            v = r->setpoint + 100;
+            if (v > 4000)
             {
-                sp = 4000;
+                v = 4000;
             }
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
-                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_SETPOINT, (uint32_t) sp));
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_SETPOINT, (uint32_t) v));
             break;
         case 4U: /* MODE cycle P -> PI -> PID */
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
-                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_MODE,
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_MODE,
                                                           (uint32_t) (((uint32_t) r->mode + 1U) % 3U)));
             break;
         case 5U: /* REV toggle */
             (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
-                                             R_APP_PID_PACK(0U, (uint32_t) R_APP_PID_FIELD_REVERSE, r->reverse ? 0U : 1U));
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_REVERSE, r->reverse ? 0U : 1U));
             break;
+        case 6U: /* RULE select toggle */
+            s_pid_sel = (uint8_t) (((uint32_t) sel + 1U) % (uint32_t) R_APP_MAX_PID_RULES);
+            break;
+        case 7U: /* selected field down */
+        case 8U: /* selected field up */
+        {
+            bool const    up       = (8U == act);
+            float         gv       = 0.0f;
+            uint32_t      gfield   = 0U;
+            bool          is_gain  = true;
+            union { float f; uint32_t u; } uv;
+
+            switch (s_pid_field)
+            {
+                case 0U: /* KP */
+                    gv = r->kp + (up ? 0.25f : -0.25f);
+                    if (gv < 0.0f) { gv = 0.0f; }
+                    if (gv > 100.0f) { gv = 100.0f; }
+                    gfield = 0U;
+                    break;
+                case 1U: /* TI */
+                    gv = r->ti_ms + (up ? 100.0f : -100.0f);
+                    if (gv < 0.0f) { gv = 0.0f; }
+                    if (gv > 600000.0f) { gv = 600000.0f; }
+                    gfield = 1U;
+                    break;
+                case 2U: /* TD */
+                    gv = r->td_ms + (up ? 10.0f : -10.0f);
+                    if (gv < 0.0f) { gv = 0.0f; }
+                    if (gv > 60000.0f) { gv = 60000.0f; }
+                    gfield = 2U;
+                    break;
+                case 3U: /* HI */
+                    v = r->relay_hi + (up ? 100 : -100);
+                    if (v < 0) { v = 0; }
+                    if (v > 4000) { v = 4000; }
+                    (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                                     R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_RELAY_HI, (uint32_t) v));
+                    is_gain = false;
+                    break;
+                case 4U: /* LO */
+                    v = r->relay_lo + (up ? 100 : -100);
+                    if (v < 0) { v = 0; }
+                    if (v > 4000) { v = 4000; }
+                    (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                                     R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_RELAY_LO, (uint32_t) v));
+                    is_gain = false;
+                    break;
+                default: /* MOUT */
+                    v = r->manual_output + (up ? 100 : -100);
+                    if (v < 0) { v = 0; }
+                    if (v > 4000) { v = 4000; }
+                    (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                                     R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_MANUAL_OUTPUT, (uint32_t) v));
+                    is_gain = false;
+                    break;
+            }
+            if (is_gain)
+            {
+                uv.f = gv;
+                (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_GAIN_SELECT,
+                                                 (uint32_t) sel | (gfield << 8U));
+                (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_GAIN_VALUE, uv.u);
+            }
+            break;
+        }
+        case 9U: /* FIELD cycle KP -> TI -> TD -> HI -> LO -> MOUT */
+            s_pid_field = (uint8_t) (((uint32_t) s_pid_field + 1U) % 6U);
+            break;
+        case 10U: /* RELAY cycle */
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_RELAY,
+                                                          (uint32_t) (((uint32_t) r->relay + 1U) % (uint32_t) R_APP_RELAY_COUNT)));
+            break;
+        case 11U: /* OUT cycle DUTY -> HYST -> MANUAL */
+        {
+            uint32_t const cur = r->manual ? 2U : (uint32_t) r->out_mode;
+            uint32_t const nxt = (cur + 1U) % 3U;
+
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_MANUAL, (2U == nxt) ? 1U : 0U));
+            (void) R_APP_Runtime_PostCommand(R_APP_CMD_PID_SET,
+                                             R_APP_PID_PACK(sel, (uint32_t) R_APP_PID_FIELD_OUT_MODE, (1U == nxt) ? 1U : 0U));
+            break;
+        }
         default:
             break;
     }
     R_UI_Adapter_Refresh();
 }
 
-static lv_obj_t * ui_pid_make_button(lv_obj_t * parent, lv_coord_t x, char const * text, uint32_t act)
+static lv_obj_t * ui_pid_make_button(lv_obj_t * parent, lv_coord_t x, lv_coord_t y, char const * text, uint32_t act)
 {
     lv_obj_t * btn = lv_btn_create(parent);
     lv_obj_t * lbl = lv_label_create(btn);
 
-    lv_obj_set_pos(btn, x, 20);
-    lv_obj_set_size(btn, 46, 20);
+    lv_obj_set_pos(btn, x, y);
+    lv_obj_set_size(btn, 46, 16);
     lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_label_set_text(lbl, text);
     lv_obj_center(lbl);
@@ -1885,8 +1977,8 @@ static void ui_pid_panel_create(void)
     }
 
     panel = lv_obj_create(objects.ai_detail);
-    lv_obj_set_pos(panel, 8, 168);
-    lv_obj_set_size(panel, 304, 42);
+    lv_obj_set_pos(panel, 8, 164);
+    lv_obj_set_size(panel, 304, 50);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x131c2e), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(panel, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -1899,30 +1991,41 @@ static void ui_pid_panel_create(void)
     lv_obj_set_style_pad_bottom(panel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     s_pid_status = lv_label_create(panel);
-    lv_obj_set_pos(s_pid_status, 8, 4);
+    lv_obj_set_pos(s_pid_status, 8, 2);
     lv_obj_set_size(s_pid_status, 288, 12);
     lv_label_set_long_mode(s_pid_status, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_color(s_pid_status, lv_color_hex(0xe2e8f0), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(s_pid_status, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_label_set_text(s_pid_status, "PID1 --");
+    lv_label_set_text(s_pid_status, "PID --");
 
-    s_pid_btn_en   = ui_pid_make_button(panel, 6, "EN", 0U);
-    (void) ui_pid_make_button(panel, 55, "AUTO", 1U);
-    (void) ui_pid_make_button(panel, 104, "SP-", 2U);
-    (void) ui_pid_make_button(panel, 153, "SP+", 3U);
-    s_pid_btn_mode = ui_pid_make_button(panel, 202, "PID", 4U);
-    (void) ui_pid_make_button(panel, 251, "REV", 5U);
+    s_pid_btn_en   = ui_pid_make_button(panel, 6, 16, "EN", 0U);
+    (void) ui_pid_make_button(panel, 55, 16, "AUTO", 1U);
+    (void) ui_pid_make_button(panel, 104, 16, "SP-", 2U);
+    (void) ui_pid_make_button(panel, 153, 16, "SP+", 3U);
+    s_pid_btn_mode = ui_pid_make_button(panel, 202, 16, "PID", 4U);
+    (void) ui_pid_make_button(panel, 251, 16, "REV", 5U);
+
+    s_pid_btn_rule  = ui_pid_make_button(panel, 6, 34, "PID1", 6U);
+    (void) ui_pid_make_button(panel, 55, 34, "G-", 7U);
+    (void) ui_pid_make_button(panel, 104, 34, "G+", 8U);
+    s_pid_btn_field = ui_pid_make_button(panel, 153, 34, "KP", 9U);
+    s_pid_btn_relay = ui_pid_make_button(panel, 202, 34, "R1", 10U);
+    s_pid_btn_out   = ui_pid_make_button(panel, 251, 34, "DUTY", 11U);
 
     s_pid_panel = panel;
 }
 
 static void ui_refresh_pid_panel(r_app_snapshot_t const * s)
 {
-    r_pid_rule_t const * r = &s->pid_rule[0];
+    uint8_t const        sel = (s_pid_sel < R_APP_MAX_PID_RULES) ? s_pid_sel : 0U;
+    r_pid_rule_t const * r   = &s->pid_rule[sel];
     char const *         mode_txt;
     char const *         state_txt;
+    char const *         field_txt;
+    char const *         out_txt;
     uint32_t             pv = 0U;
     char                 buff[72];
+    char                 rbuf[16];
 
     if (NULL == s_pid_panel)
     {
@@ -1945,12 +2048,20 @@ static void ui_refresh_pid_panel(r_app_snapshot_t const * s)
 
     mode_txt  = (0U == r->mode) ? "P" : ((1U == r->mode) ? "PI" : "PID");
     state_txt = r->manual ? "MAN" : (r->autotune ? "AUTO" : (r->enabled ? "ON" : "OFF"));
-    (void) snprintf(buff, sizeof(buff), "PID1 %s %s PV %u SP %d OUT %d %s",
-                    r->enabled ? "EN" : "--", state_txt, (unsigned int) pv, (int) r->setpoint,
-                    (int) (r->output + 0.5f), mode_txt);
+    field_txt = (0U == s_pid_field) ? "KP" : ((1U == s_pid_field) ? "TI" : ((2U == s_pid_field) ? "TD" :
+                ((3U == s_pid_field) ? "HI" : ((4U == s_pid_field) ? "LO" : "MOUT"))));
+    out_txt   = r->manual ? "MAN" : ((1U == r->out_mode) ? "HYST" : "DUTY");
+    (void) snprintf(buff, sizeof(buff), "PID%u %s %s PV %u SP %d OUT %d %s",
+                    (unsigned int) (sel + 1U), r->enabled ? "EN" : "--", state_txt, (unsigned int) pv,
+                    (int) r->setpoint, (int) (r->output + 0.5f), mode_txt);
     ui_set_text(s_pid_status, buff);
     ui_set_text(s_pid_btn_en, r->enabled ? "EN ON" : "EN OFF");
     ui_set_text(s_pid_btn_mode, mode_txt);
+    ui_set_text(s_pid_btn_rule, (1U == sel) ? "PID2" : "PID1");
+    ui_set_text(s_pid_btn_field, field_txt);
+    (void) snprintf(rbuf, sizeof(rbuf), "R%u", (unsigned int) (r->relay + 1U));
+    ui_set_text(s_pid_btn_relay, rbuf);
+    ui_set_text(s_pid_btn_out, out_txt);
 }
 
 static void ui_refresh_ai_detail(r_app_snapshot_t const * s)
